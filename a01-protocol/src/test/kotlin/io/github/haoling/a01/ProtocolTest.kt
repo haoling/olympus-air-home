@@ -110,3 +110,23 @@ class OpcHttpTest {
         assertTrue("Host: 127.0.0.1" in request)
     }
 }
+
+class TimeSyncTest {
+    private val t = java.time.Instant.parse("2026-11-28T05:02:42Z")
+
+    @Test fun tokyo() {
+        assertEquals("utctime=20261128T050242&diff=+0900", utcTimeDiffQuery(t, java.time.ZoneId.of("Asia/Tokyo")))
+    }
+
+    @Test fun negativeAndHalfHourOffsets() {
+        assertEquals("utctime=20261128T050242&diff=-0330", utcTimeDiffQuery(t, java.time.ZoneId.of("America/St_Johns")))
+        assertEquals("utctime=20261128T050242&diff=+0530", utcTimeDiffQuery(t, java.time.ZoneId.of("Asia/Kolkata")))
+        assertEquals("utctime=20261128T050242&diff=+0000", utcTimeDiffQuery(t, java.time.ZoneOffset.UTC))
+    }
+
+    @Test fun daylightSavingIncluded() {
+        val summer = java.time.Instant.parse("2026-07-01T12:00:00Z")
+        assertEquals("utctime=20260701T120000&diff=-0400", utcTimeDiffQuery(summer, java.time.ZoneId.of("America/New_York")))
+        assertEquals("utctime=20261128T050242&diff=-0500", utcTimeDiffQuery(t, java.time.ZoneId.of("America/New_York")))
+    }
+}

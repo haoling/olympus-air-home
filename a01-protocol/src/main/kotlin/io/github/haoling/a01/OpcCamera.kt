@@ -1,6 +1,11 @@
 package io.github.haoling.a01
 
 import java.io.InputStream
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** カメラの動作モード（switch_cameramode.cgi の mode） */
 enum class CameraMode(val value: String) {
@@ -66,6 +71,16 @@ class OpcCamera(val http: OpcHttp = OpcHttp()) {
     fun getState(): Map<String, String> = Xml.allValues(cmd("/get_state.cgi").text())
 
     fun getUnusedCapacity(): Long? = Xml.value(cmd("/get_unusedcapacity.cgi").text(), "unused")?.toLongOrNull()
+
+    /**
+     * カメラの時計を合わせる（set_utctimediff.cgi）。
+     * utctime は UTC の日時、diff はその時点の端末ローカル時刻との差（夏時間込み）。
+     * カメラはこの 2 つからローカル時刻を求めて撮影日時・ファイル日時に使う。
+     * 公式 SDK の OLYCamera.changeTime と同じ要求。スタンドアロン/再生/再生メンテナンスモードで送ること（撮影モード不可）。
+     */
+    fun setUtcTimeDiff(now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()) {
+        cmd("/set_utctimediff.cgi?" + utcTimeDiffQuery(now, zone))
+    }
 
     /** 電源オフ（202 が返る。以降 Wi-Fi は切れる） */
     fun powerOff() { cmd("/exec_pwoff.cgi", 5_000) }
@@ -137,4 +152,16 @@ class OpcCamera(val http: OpcHttp = OpcHttp()) {
     /** オリジナルファイルをストリームで取得 */
     fun <T> downloadOriginal(path: String, handler: (Long, InputStream) -> T): T =
         http.getStream(path, 120_000, handler)
+}
+
+private val UTC_TIME_FORMAT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss", Locale.US).withZone(ZoneOffset.UTC)
+
+/** 例: utctime=20261128T050000&diff=+0900（"+" はエンコードしない。公式 SDK と同じ） */
+internal fun utcTimeDiffQuery(now: Instant, zone: ZoneId): String {
+    val offsetSec = zone.rules.getOffset(now).totalSeconds
+    val sign = if (offsetSec < 0) '-' else '+'
+    val abs = Math.abs(offsetSec)
+    val diff = String.format(Locale.US, "%c%02d%02d", sign, abs / 3600, abs % 3600 / 60)
+    return "utctime=${UTC_TIME_FORMAT.format(now)}&diff=$diff"
 }
