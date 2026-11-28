@@ -2,7 +2,7 @@ package io.github.haoling.airhome
 
 import android.content.Context
 
-/** 接続設定（試作なので SharedPreferences に平文保存。キオスク化の段階で見直す） */
+/** 接続設定（試作なので SharedPreferences に平文保存） */
 data class A01Settings(
     val bleAddress: String = "",
     val bleName: String = "",
@@ -13,20 +13,38 @@ data class A01Settings(
     val manualWifi: Boolean = false,
     /** BLE 電源オンを使う */
     val useBle: Boolean = true,
+    /** ロック解除（画面オン）で A01 の電源を入れて接続する */
+    val autoConnectOnUnlock: Boolean = true,
+    /** 画面オフで A01 の電源も切る（false なら接続はそのまま、スタンドアロンに戻すだけ） */
+    val powerOffOnScreenOff: Boolean = false,
+    /** デバイスオーナーのとき画面固定（キオスク）にする */
+    val kioskEnabled: Boolean = true,
+    /** アップロード用（インターネット側）Wi-Fi */
+    val internetSsid: String = "",
+    val internetPassword: String = "",
+    /** アップロード開始時に Google フォトを開く（同期のきっかけ） */
+    val openPhotosOnUpload: Boolean = true,
 ) {
     companion object {
         private const val PREF = "a01"
 
         fun load(context: Context): A01Settings {
             val p = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            val d = A01Settings()
             return A01Settings(
                 bleAddress = p.getString("bleAddress", "") ?: "",
                 bleName = p.getString("bleName", "") ?: "",
                 passcode = p.getString("passcode", "") ?: "",
                 ssid = p.getString("ssid", "") ?: "",
                 wifiPassword = p.getString("wifiPassword", "") ?: "",
-                manualWifi = p.getBoolean("manualWifi", false),
-                useBle = p.getBoolean("useBle", true),
+                manualWifi = p.getBoolean("manualWifi", d.manualWifi),
+                useBle = p.getBoolean("useBle", d.useBle),
+                autoConnectOnUnlock = p.getBoolean("autoConnectOnUnlock", d.autoConnectOnUnlock),
+                powerOffOnScreenOff = p.getBoolean("powerOffOnScreenOff", d.powerOffOnScreenOff),
+                kioskEnabled = p.getBoolean("kioskEnabled", d.kioskEnabled),
+                internetSsid = p.getString("internetSsid", "") ?: "",
+                internetPassword = p.getString("internetPassword", "") ?: "",
+                openPhotosOnUpload = p.getBoolean("openPhotosOnUpload", d.openPhotosOnUpload),
             )
         }
     }
@@ -40,6 +58,12 @@ data class A01Settings(
             .putString("wifiPassword", wifiPassword)
             .putBoolean("manualWifi", manualWifi)
             .putBoolean("useBle", useBle)
+            .putBoolean("autoConnectOnUnlock", autoConnectOnUnlock)
+            .putBoolean("powerOffOnScreenOff", powerOffOnScreenOff)
+            .putBoolean("kioskEnabled", kioskEnabled)
+            .putString("internetSsid", internetSsid.trim())
+            .putString("internetPassword", internetPassword)
+            .putBoolean("openPhotosOnUpload", openPhotosOnUpload)
             .apply()
     }
 }

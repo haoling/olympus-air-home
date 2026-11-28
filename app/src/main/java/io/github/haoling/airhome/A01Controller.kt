@@ -1,6 +1,7 @@
 package io.github.haoling.airhome
 
 import android.content.ContentValues
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -23,6 +24,7 @@ import io.github.haoling.airhome.ble.A01BleWaker
 import io.github.haoling.airhome.ble.PowerOnResult
 import io.github.haoling.airhome.wifi.A01WifiConnector
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
@@ -85,6 +87,22 @@ class A01Controller(private val context: Context) {
     private var eventReceiver: EventReceiver? = null
     private var liveView: LiveViewReceiver? = null
 
+    private val counterPrefs = context.getSharedPreferences("upload", Context.MODE_PRIVATE)
+    private val _savedSinceUpload = MutableStateFlow(counterPrefs.getInt("savedSinceUpload", 0))
+    /** 前回のアップロード以降に端末へ保存した枚数 */
+    val savedSinceUpload: StateFlow<Int> = _savedSinceUpload.asStateFlow()
+
+    fun resetSavedCount() {
+        _savedSinceUpload.value = 0
+        counterPrefs.edit().putInt("savedSinceUpload", 0).apply()
+    }
+
+    private fun countSaved() {
+        val n = _savedSinceUpload.value + 1
+        _savedSinceUpload.value = n
+        counterPrefs.edit().putInt("savedSinceUpload", n).apply()
+    }
+
     private val thumbCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
@@ -95,7 +113,7 @@ class A01Controller(private val context: Context) {
         _log.update { (it + line).takeLast(300) }
     }
 
-    private fun launchOp(label: String, block: suspend () -> Unit) {
+    private fun launchOp(label: String, block: suspend () -> Unit): Job =
         scope.launch {
             opMutex.withLock {
                 _state.update { it.copy(busy = label) }
@@ -108,9 +126,34 @@ class A01Controller(private val context: Context) {
                 }
             }
         }
-    }
 
     // ---- 接続 ----
+
+    /** アップロード中など、自動接続を止めたいとき true にする */
+    @Volatile var autoConnectSuspended = false
+
+    /**
+     * ロック解除・起動時の自動接続。設定でオフ、未設定、接続中・処理中なら何もしない。
+     */
+    fun autoConnect(reason: String) {
+        val s = A01Settings.load(context)
+        if (!s.autoConnectOnUnlock || autoConnectSuspended) return
+        if (s.ssid.isBlank() && !s.manualWifi) return
+        val st = _state.value
+        if (st.conn != ConnState.DISCONNECTED || st.busy != null) return
+        log("自動接続（$reason）")
+        powerOnAndConnect()
+    }
+
+    /** デバイスオーナーなら Bluetooth をオンにする（Android 13 以降は失敗することがある） */
+    @Suppress("DEPRECATION", "MissingPermission")
+    private suspend fun ensureBluetoothOn() {
+        val a = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        if (a.isEnabled || !io.github.haoling.airhome.kiosk.Kiosk.isDeviceOwner(context)) return
+        log("Bluetooth をオンにします")
+        runCatching { a.enable() }
+        withTimeoutOrNull(5_000) { while (!a.isEnabled) delay(200) }
+    }
 
     /** 電源オン（BLE）→ Wi-Fi 接続 → OPC ネゴシエーション */
     fun powerOnAndConnect() = launchOp("接続中") {
@@ -118,6 +161,7 @@ class A01Controller(private val context: Context) {
         _state.update { it.copy(conn = ConnState.CONNECTING) }
         try {
             if (s.useBle && (s.bleAddress.isNotBlank() || s.bleName.isNotBlank())) {
+                ensureBluetoothOn()
                 runCatching {
                     when (ble.powerOn(s.bleAddress, s.bleName, s.passcode)) {
                         PowerOnResult.OK -> Unit
@@ -134,6 +178,7 @@ class A01Controller(private val context: Context) {
                     ?: throw IllegalStateException("Wi-Fi に接続されていません")
             } else {
                 require(s.ssid.isNotBlank()) { "設定画面で A01 の SSID を入力してください" }
+                wifi.ensureWifiOn()
                 wifi.connect(s.ssid, s.wifiPassword)
             }
             http.socketFactory = network?.socketFactory ?: SocketFactory.getDefault()
@@ -315,6 +360,7 @@ class A01Controller(private val context: Context) {
             }
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             log("保存しました: ${file.name}")
+            countSaved()
         } catch (e: Exception) {
             resolver.delete(uri, null, null)
             throw e
