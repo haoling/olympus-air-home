@@ -25,11 +25,15 @@ jobs:
         with:
           name: air-home-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-      - name: 最新版を「dev」リリースに置く（main のみ）
+      - name: リリースを作る（main のみ。Obtainium で更新を検出できるようにビルドごとに別タグ）
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk air-home-debug.apk
+          TAG="v0.1.${GITHUB_RUN_NUMBER}"
+          cp app/build/outputs/apk/debug/app-debug.apk "air-home-${TAG}.apk"
+          gh release create "$TAG" "air-home-${TAG}.apk" --title "$TAG (${GITHUB_SHA::7})" --notes "main の自動ビルド（${GITHUB_SHA::7}）" --latest
+          # 古い開発版リリースは直近 5 件だけ残す（旧方式の dev も消す）
           gh release delete dev --yes --cleanup-tag || true
-          gh release create dev air-home-debug.apk --prerelease --title "開発版 (${GITHUB_SHA::7})" --notes "main の最新ビルド（run ${GITHUB_RUN_NUMBER}）"
+          gh release list --limit 100 --json tagName,createdAt --jq 'sort_by(.createdAt) | reverse | .[5:] | .[].tagName' \
+            | while read -r t; do gh release delete "$t" --yes --cleanup-tag; done

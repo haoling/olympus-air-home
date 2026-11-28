@@ -25,7 +25,7 @@ OLYMPUS AIR A01 専用 Android ホームアプリ。いまはステップ2（通
 
 ## ビルド
 
-GitHub Actions がプッシュごとにテストと APK ビルドを行います。main の最新 APK は [Releases の「dev」](../../releases/tag/dev) に置かれます（PR のビルドは Actions の Artifacts）。
+GitHub Actions がプッシュごとにテストと APK ビルドを行います。main に入るたびに `v0.1.<ビルド番号>` のリリースが作られ APK が添付されます（直近 5 件を保持。PR のビルドは Actions の Artifacts）。Obtainium にはリポジトリ URL をそのまま登録すれば更新を拾えます（非公開リポジトリなので GitHub トークンが必要）。
 
 ローカル: `./gradlew :app:assembleDebug`（Android SDK が必要）。SDK がない環境では `A01_SKIP_APP=1 ./gradlew :a01-protocol:test` でライブラリだけテストできます。
 
