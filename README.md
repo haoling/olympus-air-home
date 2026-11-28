@@ -2,6 +2,10 @@
 
 OLYMPUS AIR A01 専用 Android ホームアプリ。いまはステップ3（ホームアプリ・キオスク化・Wi-Fi 切り替え）の段階です。
 
+> 個人が作った非公式アプリです。オリンパス株式会社・OM デジタルソリューションズ株式会社とは関係がなく、両社の確認や保証はありません。
+> 「OLYMPUS」「OLYMPUS AIR」は各社の商標です。公式 SDK やアプリ本体・公式資料はこのリポジトリに含めていません。
+> 使用は自己責任でお願いします。
+
 ## 構成
 
 | モジュール | 中身 |
@@ -34,7 +38,9 @@ OLYMPUS AIR A01 専用 Android ホームアプリ。いまはステップ3（ホ
 
 ## ビルド
 
-GitHub Actions がプッシュごとにテストと APK ビルドを行います。main に入るたびに `v0.1.<ビルド番号>` のリリースが作られ APK が添付されます（直近 5 件を保持。PR のビルドは Actions の Artifacts）。Obtainium にはリポジトリ URL をそのまま登録すれば更新を拾えます（非公開リポジトリなので GitHub トークンが必要）。
+GitHub Actions がプッシュごとにテストと APK ビルドを行います。main に入るたびに `v0.1.<ビルド番号>` のリリースが作られ APK が添付されます（直近 5 件を保持。PR のビルドは Actions の Artifacts）。Obtainium にはリポジトリ URL をそのまま登録すれば更新を拾えます（非公開リポジトリのあいだは GitHub トークンが必要）。
+
+`app/debug.keystore` は上書きインストールのための開発用キー（パスワード `android`）で、秘密ではありません。
 
 ローカル: `./gradlew :app:assembleDebug`（Android SDK が必要）。SDK がない環境では `A01_SKIP_APP=1 ./gradlew :a01-protocol:test` でライブラリだけテストできます。
 
