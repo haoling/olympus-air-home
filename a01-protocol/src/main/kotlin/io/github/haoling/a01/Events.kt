@@ -20,6 +20,8 @@ object A01Event {
     const val PROGRESS = 111
     const val RECORD_IMAGE_REQUEST = 117
     const val LENS_CHANGED = 120
+    /** カメラ内 RAW 現像の完了（EDIT_RAW_CMP） */
+    const val RAW_EDIT_COMPLETED = 121
     const val ZOOM_STOPPED = 122
     const val MEDIA_CHANGED = 132
     const val TEMPERATURE_CHANGED = 133
@@ -40,6 +42,7 @@ object A01Event {
         PROGRESS -> "進捗"
         RECORD_IMAGE_REQUEST, RECORD_IMAGE_REQUEST_OLD -> "記録画像転送要求"
         LENS_CHANGED -> "レンズ状態変化"
+        RAW_EDIT_COMPLETED -> "RAW現像完了"
         ZOOM_STOPPED -> "ズーム駆動停止"
         MEDIA_CHANGED -> "メディア状態変化"
         TEMPERATURE_CHANGED -> "撮像温度変化"

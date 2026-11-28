@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,10 +32,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.haoling.airhome.A01Controller
 
 @Composable
-fun PhotoScreen(controller: A01Controller, path: String?, onBack: () -> Unit) {
+fun PhotoScreen(controller: A01Controller, path: String?, onBack: () -> Unit, onDevelopRaw: (String) -> Unit = {}) {
     val state by controller.state.collectAsStateWithLifecycle()
     val media by controller.media.collectAsStateWithLifecycle()
     val file = media.firstOrNull { it.path == path }
+    // RAW そのもの、または同じ名前の ORF がある JPEG なら、カメラ内 RAW 現像を出す
+    val raw = file?.let { f ->
+        if (f.isRaw) f else media.firstOrNull { it.isRaw && it.path.substringBeforeLast('.') == f.path.substringBeforeLast('.') }
+    }
     var bmp by remember(path) { mutableStateOf<Bitmap?>(null) }
     var loading by remember(path) { mutableStateOf(true) }
     LaunchedEffect(path) {
@@ -44,6 +49,11 @@ fun PhotoScreen(controller: A01Controller, path: String?, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         TopBar(file?.name ?: "", onBack = onBack, busy = state.busy) {
+            if (raw != null) {
+                IconButton(onClick = { onDevelopRaw(raw.path) }, enabled = state.busy == null) {
+                    Icon(Icons.Default.Tune, "カメラ内 RAW 現像")
+                }
+            }
             if (file != null) {
                 IconButton(onClick = { controller.saveToPhone(file) }, enabled = state.busy == null) {
                     Icon(Icons.Default.Download, "スマホに保存")

@@ -1,6 +1,10 @@
 package io.github.haoling.airhome.ui
 
+import android.Manifest
 import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import io.github.haoling.airhome.AirHomeApp
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -44,8 +48,17 @@ fun SettingsScreen(activity: Activity, onBack: () -> Unit) {
     val isOwner = remember { Kiosk.isDeviceOwner(activity) }
     var confirmRelease by remember { mutableStateOf(false) }
     val launchers = remember { OtherLauncher.list(activity) }
+    val controller = (activity.application as AirHomeApp).controller
+    val wasGeotag = remember { s.geotag }
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.values.none { it }) {
+            s = s.copy(geotag = false)
+            controller.log("位置情報の権限が許可されなかったので、撮影位置の付加はオフにしました")
+        }
+    }
     val save = {
         s.save(activity)
+        if (s.geotag) controller.startGeotagIfEnabled() else if (wasGeotag) controller.stopGeotag()
         if (isOwner) {
             if (s.kioskEnabled) Kiosk.enterIfEnabled(activity, true) else Kiosk.exit(activity)
         }
@@ -79,6 +92,14 @@ fun SettingsScreen(activity: Activity, onBack: () -> Unit) {
             Section("ホーム")
             SwitchRow("ロック解除で A01 を起動して接続", s.autoConnectOnUnlock) { s = s.copy(autoConnectOnUnlock = it) }
             SwitchRow("画面オフで A01 の電源を切る", s.powerOffOnScreenOff) { s = s.copy(powerOffOnScreenOff = it) }
+
+            Section("撮影")
+            SwitchRow("撮影した写真に位置情報を付ける", s.geotag) {
+                s = s.copy(geotag = it)
+                if (it) locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            }
+            Text("A01 に接続している間、スマホの現在地をカメラに送ります。写真の Exif に撮影場所が入ります（試験中）",
+                style = MaterialTheme.typography.bodySmall)
 
             Section("アップロード（インターネット側 Wi-Fi）")
             Text(

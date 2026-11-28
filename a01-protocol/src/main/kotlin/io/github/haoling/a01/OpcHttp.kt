@@ -40,7 +40,11 @@ class OpcHttp(
         }
 
     fun postXml(target: String, xml: String, timeoutMs: Int = readTimeoutMs): Response =
-        execute("POST", target, xml.toByteArray(Charsets.UTF_8), timeoutMs) { code, headers, input, length ->
+        post(target, xml, "text/xml", timeoutMs)
+
+    /** 任意の Content-Type で POST する（非公開 CGI は text/plain を使う） */
+    fun post(target: String, body: String, contentType: String, timeoutMs: Int = readTimeoutMs): Response =
+        execute("POST", target, body.toByteArray(Charsets.UTF_8), timeoutMs, contentType) { code, headers, input, length ->
             Response(code, headers, readBody(input, length))
         }
 
@@ -59,6 +63,7 @@ class OpcHttp(
         target: String,
         body: ByteArray?,
         timeoutMs: Int,
+        contentType: String = "text/xml",
         handler: (Int, Map<String, String>, InputStream, Long) -> T,
     ): T = synchronized(lock) {
         require(target.startsWith("/")) { "target は / で始めてください: $target" }
@@ -74,7 +79,7 @@ class OpcHttp(
                 .append("X-Protocol: ").append(USER_AGENT).append("\r\n")
                 .append("Connection: close\r\n")
             if (body != null) {
-                req.append("Content-Type: text/xml\r\n")
+                req.append("Content-Type: ").append(contentType).append("\r\n")
                 req.append("Content-Length: ").append(body.size).append("\r\n")
             }
             req.append("\r\n")

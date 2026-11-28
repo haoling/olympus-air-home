@@ -26,6 +26,8 @@ data class A01Settings(
     val openPhotosOnUpload: Boolean = true,
     /** 「ほかのホーム」ボタンで開くホームアプリのパッケージ名 */
     val otherLauncherPackage: String = "",
+    /** 撮影した写真にスマホの位置情報を付ける（A01 に send_locationinfo.cgi で登録） */
+    val geotag: Boolean = false,
 ) {
     companion object {
         private const val PREF = "a01"
@@ -48,6 +50,7 @@ data class A01Settings(
                 internetPassword = p.getString("internetPassword", "") ?: "",
                 openPhotosOnUpload = p.getBoolean("openPhotosOnUpload", d.openPhotosOnUpload),
                 otherLauncherPackage = p.getString("otherLauncherPackage", "") ?: "",
+                geotag = p.getBoolean("geotag", d.geotag),
             )
         }
     }
@@ -68,6 +71,7 @@ data class A01Settings(
             .putString("internetPassword", internetPassword)
             .putBoolean("openPhotosOnUpload", openPhotosOnUpload)
             .putString("otherLauncherPackage", otherLauncherPackage)
+            .putBoolean("geotag", geotag)
             .apply()
     }
 }

@@ -20,11 +20,15 @@ import io.github.haoling.a01.LiveViewSize
 import io.github.haoling.a01.OpcCamera
 import io.github.haoling.a01.OpcFile
 import io.github.haoling.a01.OpcHttp
+import io.github.haoling.a01.RawEdit
+import io.github.haoling.a01.Nmea
 import io.github.haoling.airhome.ble.A01BleWaker
 import io.github.haoling.airhome.ble.PowerOnResult
 import io.github.haoling.airhome.wifi.A01WifiConnector
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
@@ -86,6 +90,8 @@ class A01Controller(private val context: Context) {
     private var network: Network? = null
     private var eventReceiver: EventReceiver? = null
     private var liveView: LiveViewReceiver? = null
+    private val geo = GeoTagger(context, ::log)
+    @Volatile private var lastGeoSentAt = 0L
 
     private val counterPrefs = context.getSharedPreferences("upload", Context.MODE_PRIVATE)
     private val _savedSinceUpload = MutableStateFlow(counterPrefs.getInt("savedSinceUpload", 0))
@@ -187,6 +193,7 @@ class A01Controller(private val context: Context) {
             _state.update { it.copy(conn = ConnState.CONNECTED) }
             log("A01 に接続しました")
             refreshState()
+            startGeotagIfEnabled()
         } catch (e: Exception) {
             _state.update { it.copy(conn = ConnState.DISCONNECTED) }
             throw e
@@ -299,6 +306,7 @@ class A01Controller(private val context: Context) {
     /** 1 枚撮影（AF → レリーズ）。point はライブビュー画像の座標 */
     fun takePicture(pointX: Int? = null, pointY: Int? = null) = launchOp("撮影中") {
         requireConnected()
+        if (System.currentTimeMillis() - lastGeoSentAt > 60_000) geo.last()?.let { sendLocation(it) }
         camera.takeStart(pointX, pointY)
         // 撮影開始/完了を待ってからレリーズ終了を送る（来なくても最大 3 秒で進める）
         withTimeoutOrNull(3_000) {
@@ -367,6 +375,111 @@ class A01Controller(private val context: Context) {
         }
     }
 
+    // ---- 位置情報（send_locationinfo.cgi） ----
+
+    /** 設定がオンなら位置情報の監視を始め、届くたびに A01 へ登録する（撮影した写真の Exif に入る） */
+    fun startGeotagIfEnabled() {
+        if (!A01Settings.load(context).geotag) {
+            geo.stop()
+            return
+        }
+        if (_state.value.conn != ConnState.CONNECTED) return
+        geo.start { loc -> scope.launch { sendLocation(loc) } }
+    }
+
+    /** 設定をオフにしたとき: 監視をやめ、カメラに登録済みの位置も消す */
+    fun stopGeotag() {
+        geo.stop()
+        if (_state.value.conn == ConnState.CONNECTED) {
+            scope.launch { runCatching { camera.clearLocationInfo() }.onSuccess { log("位置情報の登録を消しました") } }
+        }
+    }
+
+    private fun sendLocation(loc: android.location.Location) {
+        if (_state.value.conn != ConnState.CONNECTED) return
+        val nmea = Nmea.sentences(
+            loc.latitude, loc.longitude,
+            altitudeM = if (loc.hasAltitude()) loc.altitude else null,
+            time = java.time.Instant.ofEpochMilli(loc.time),
+            speedMps = if (loc.hasSpeed()) loc.speed.toDouble() else null,
+            bearingDeg = if (loc.hasBearing()) loc.bearing.toDouble() else null,
+        )
+        runCatching { camera.sendLocationInfo(nmea) }
+            .onSuccess {
+                val first = lastGeoSentAt == 0L
+                lastGeoSentAt = System.currentTimeMillis()
+                if (first) log("位置情報を登録しました（%.5f, %.5f ±%.0fm）".format(loc.latitude, loc.longitude, loc.accuracy))
+            }
+            .onFailure { log("位置情報の登録失敗: ${it.message}") }
+    }
+
+    // ---- カメラ内 RAW 現像（edit_raw.cgi、試験実装） ----
+
+    /** 現像パラメータの候補プロパティの、今の値と選択肢 */
+    data class RawParam(val name: String, val current: String, val choices: List<String>)
+
+    suspend fun rawEditParams(): List<RawParam> = withContext(Dispatchers.IO) {
+        opMutex.withLock {
+            RawEdit.PROPERTY_CANDIDATES.mapNotNull { name ->
+                runCatching {
+                    val d = camera.getCameraPropertyDesc(name)
+                    val cur = RawEdit.plainValue(d["value"] ?: camera.getCameraProperty(name) ?: return@runCatching null)
+                    val choices = d["enum"]?.split(' ')?.filter { it.isNotBlank() }.orEmpty()
+                    RawParam(name, cur, choices)
+                }.onFailure { log("プロパティ $name を読めません: ${it.message}") }.getOrNull()
+            }
+        }
+    }
+
+    /**
+     * カメラ内 RAW 現像。preview=true なら結果の JPEG を返す（カードには保存しない）。
+     * false ならカードに JPEG を保存し、アルバムを読み直す。onProgress は 0..1。
+     */
+    suspend fun developRaw(file: OpcFile, body: String, preview: Boolean, onProgress: (Float) -> Unit = {}): Bitmap? =
+        withContext(Dispatchers.IO) {
+            opMutex.withLock {
+                _state.update { it.copy(busy = if (preview) "RAW 現像（プレビュー）" else "RAW 現像（保存）") }
+                try {
+                    requireConnected()
+                    stopLiveViewInternal()
+                    switchMode(CameraMode.PLAY)
+                    // 完了通知を取りこぼさないよう、送る前から受け始める
+                    val rawEvents = Channel<CameraEvent>(Channel.UNLIMITED)
+                    val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+                        events.collect { if (it.event == A01Event.PROGRESS || it.event == A01Event.RAW_EDIT_COMPLETED) rawEvents.send(it) }
+                    }
+                    try {
+                    log("edit_raw: ${file.path} method=${if (preview) "preview" else "store"} 本文=${body.replace("\n", " ").take(300)}")
+                    val r = camera.editRaw(file.path, body, preview)
+                    if (r.body.isNotEmpty()) log("edit_raw 応答: ${r.text().take(300)}")
+                    // 公式 SDK と同じく、進捗イベントを受けながら完了イベントを待つ（SDK はイベント間 10 秒で打ち切り。A01 の現像時間が不明なので 30 秒待つ）
+                    var done = false
+                    while (!done) {
+                        val e = withTimeoutOrNull(30_000) { rawEvents.receive() }
+                            ?: throw IllegalStateException("カメラから RAW 現像の完了通知が来ません")
+                        if (e.event == A01Event.RAW_EDIT_COMPLETED) done = true
+                        else RawEdit.progress(e.xml)?.let(onProgress)
+                    }
+                    } finally {
+                        collector.cancel()
+                    }
+                    log("RAW 現像完了")
+                    runCatching { camera.getState() }.onSuccess { st -> _state.update { it.copy(cameraState = st) } }
+                    if (preview) {
+                        val jpeg = camera.getRawEditPreview()
+                        log("現像プレビュー ${jpeg.size / 1024} KB")
+                        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+                    } else {
+                        runCatching { _media.value = camera.listAllMedia() }
+                        log("カードに保存しました")
+                        null
+                    }
+                } finally {
+                    _state.update { it.copy(busy = null) }
+                }
+            }
+        }
+
     // ---- 電源オフ・切断 ----
 
     fun powerOff() = launchOp("電源オフ") {
@@ -386,6 +499,7 @@ class A01Controller(private val context: Context) {
     }
 
     private fun disconnectInternal() {
+        geo.stop()
         eventReceiver?.stop()
         eventReceiver = null
         wifi.release()
