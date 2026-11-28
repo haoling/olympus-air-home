@@ -1,6 +1,6 @@
 # olympus-air-home
 
-OLYMPUS AIR A01 専用 Android ホームアプリ。いまはステップ2（通信ライブラリ＋素のアプリ）の段階です。
+OLYMPUS AIR A01 専用 Android ホームアプリ。いまはステップ3（ホームアプリ・キオスク化・Wi-Fi 切り替え）の段階です。
 
 ## 構成
 
@@ -8,6 +8,8 @@ OLYMPUS AIR A01 専用 Android ホームアプリ。いまはステップ2（通
 |---|---|
 | `a01-protocol/` | 純 Kotlin/JVM の通信ライブラリ。OPC HTTP コマンド（`OpcCamera`）、ライブビュー RTP 受信（`LiveViewReceiver` / `RtpJpegAssembler`）、イベント通知（`EventReceiver`）、BLE パケット（`A01Ble`）。Android SDK なしでテストできる |
 | `app/` | Android アプリ。BLE 電源オン（`ble/A01BleWaker`）、A01 の Wi-Fi 接続（`wifi/A01WifiConnector`）、全体の流れ（`A01Controller`）、画面（ホーム／ライブビュー／アルバム／写真／設定） |
+| `docs/kiosk-setup.md` | キオスク化（デバイスオーナー）の設定手順と普段の動き |
+| `docs/device-selection.md` | 端末選びの観点 |
 | `docs/ble-poweron.md` | BLE 電源オン仕様（SDK と OA.Central の逆コンパイル結果） |
 | `tools/a01_ble_poweron.py` | PC から BLE 電源オンを試すスクリプト（bleak） |
 
@@ -22,6 +24,13 @@ OLYMPUS AIR A01 専用 Android ホームアプリ。いまはステップ2（通
 5. 撮影: `exec_takemotion?com=newstarttake`（タップ位置で AF）→ 撮影開始イベント → `newstoptake`
 6. アルバム: `mode=play` → `get_imglist`（/DCIM → 各フォルダ）→ `get_thumbnail` / `get_screennail` / 本体を GET して端末の `Pictures/OlympusAir` に保存
 7. 電源オフ: `exec_pwoff.cgi`
+
+## ホームアプリとしての動き（ステップ3）
+
+- HOME ランチャーとして登録。ホーム画面にライブビュー・アルバム・写真加工（いまは Lightroom を開くだけ）・アップロードのボタン。下のほうに「ほかのホーム」ボタン（開くランチャーは設定で選ぶ。画面固定中は一時的に外れ、HOME で戻ると再び固定）
+- ロック解除（`USER_PRESENT`、ロック画面なしなら `SCREEN_ON`）で BLE 電源オン → A01 の Wi-Fi に自動接続
+- Wi-Fi は普段 A01 だけ。インターネット側 Wi-Fi はアップロードの間だけ端末に登録して接続し、終わったら削除（`wifi/InternetWifi`, `upload/UploadController`）
+- デバイスオーナーは任意。なしでも A01 接続・ロック解除での起動・ホーム画面は動き、アップロードは Android に保存済みの Wi-Fi への自動接続を使う。デバイスオーナーにするとホーム固定・画面固定・権限の自動許可（`kiosk/Kiosk`）。違いと手順は [docs/kiosk-setup.md](docs/kiosk-setup.md)
 
 ## ビルド
 

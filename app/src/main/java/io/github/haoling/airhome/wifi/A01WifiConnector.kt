@@ -5,7 +5,9 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSpecifier
+import io.github.haoling.airhome.kiosk.Kiosk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
@@ -16,8 +18,18 @@ import java.io.IOException
  * - 返した Network の socketFactory / bindSocket を使えば、モバイル回線や他の Wi-Fi に流れない
  * - [release] するまで接続を保持する
  */
-class A01WifiConnector(context: Context, private val log: (String) -> Unit) {
+class A01WifiConnector(private val context: Context, private val log: (String) -> Unit) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
+
+    /** Wi-Fi がオフならオンにする（デバイスオーナーのときだけできる） */
+    @Suppress("DEPRECATION")
+    fun ensureWifiOn() {
+        val wm = context.applicationContext.getSystemService(WifiManager::class.java)
+        if (!wm.isWifiEnabled && Kiosk.isDeviceOwner(context)) {
+            log("Wi-Fi をオンにします")
+            wm.setWifiEnabled(true)
+        }
+    }
     private var callback: ConnectivityManager.NetworkCallback? = null
 
     @Volatile var network: Network? = null

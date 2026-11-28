@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- デバイスオーナー用。ポリシーはデバイスオーナー権限で使うので個別の宣言は不要 -->
+<device-admin>
+    <uses-policies />
+</device-admin>
