@@ -79,7 +79,7 @@ fun SettingsScreen(activity: Activity, onBack: () -> Unit) {
             Section("アップロード（インターネット側 Wi-Fi）")
             Text(
                 if (isOwner) "アップロードの間だけこの Wi-Fi を登録して接続し、終わったら削除します"
-                else "デバイスオーナーでないので自動では切り替えられません。アップロード時に Wi-Fi 画面が開くので手動で選んでください",
+                else "デバイスオーナーでないので、インターネット側 Wi-Fi は Android の Wi-Fi 設定に保存しておいてください。アップロード時に A01 から離れると自動でそちらにつながります（30 秒つながらなければ Wi-Fi 画面が開きます）。普段も A01 につないでいないときはその Wi-Fi につながります",
                 style = MaterialTheme.typography.bodySmall,
             )
             OutlinedTextField(s.internetSsid, { s = s.copy(internetSsid = it) }, Modifier.fillMaxWidth(),

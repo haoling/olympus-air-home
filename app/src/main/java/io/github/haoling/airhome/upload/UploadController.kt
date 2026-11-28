@@ -38,7 +38,8 @@ data class UploadState(
  * アップロードの間だけインターネット側 Wi-Fi に切り替える。
  *
  * 1. A01 との接続を切る（電源は切らない）
- * 2. インターネット側 Wi-Fi に接続（デバイスオーナーなら自動、でなければ Wi-Fi 画面で手動）
+ * 2. インターネット側 Wi-Fi に接続（デバイスオーナーなら登録して接続。でなければ Android に保存済みの
+ *    Wi-Fi への自動接続を待ち、30 秒でつながらなければ Wi-Fi 画面を開く）
  * 3. Google フォトを開いて同期を促す
  * 4. 端末全体の送信量を見て、しばらく送信が止まったら終わったとみなす（専用端末なので送信のほとんどは同期）
  * 5. インターネット側 Wi-Fi を削除して、A01 に戻る（切り替え前に接続していたか、自動接続がオンなら再接続）
@@ -71,7 +72,11 @@ class UploadController(
 
                 if (internet.canManage && s.internetSsid.isNotBlank()) {
                     internet.connect(s.internetSsid, s.internetPassword)
-                } else {
+                } else if (internet.current() == null &&
+                    runCatching { internet.waitForInternet(AUTO_JOIN_MS) }.isFailure
+                ) {
+                    // デバイスオーナーでないとき: A01 を離すと Android に保存済みの Wi-Fi に自動でつながるはず。
+                    // つながらなければ Wi-Fi 画面を開いて手動で選んでもらう
                     camera.log("インターネット側 Wi-Fi を Android の画面で選んでください")
                     _state.update { it.copy(phase = UploadPhase.WAITING_MANUAL_WIFI) }
                     withContext(Dispatchers.Main) {
@@ -163,5 +168,7 @@ class UploadController(
         /** 送信がこれだけ止まったら終わり */
         private const val IDLE_MS = 60_000L
         private const val MAX_MS = 30 * 60_000L
+        /** デバイスオーナーでないとき、保存済み Wi-Fi への自動接続を待つ時間 */
+        private const val AUTO_JOIN_MS = 30_000L
     }
 }

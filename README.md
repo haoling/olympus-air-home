@@ -30,7 +30,7 @@ OLYMPUS AIR A01 専用 Android ホームアプリ。いまはステップ3（ホ
 - HOME ランチャーとして登録。ホーム画面にライブビュー・アルバム・写真加工（いまは Lightroom を開くだけ）・アップロードのボタン
 - ロック解除（`USER_PRESENT`、ロック画面なしなら `SCREEN_ON`）で BLE 電源オン → A01 の Wi-Fi に自動接続
 - Wi-Fi は普段 A01 だけ。インターネット側 Wi-Fi はアップロードの間だけ端末に登録して接続し、終わったら削除（`wifi/InternetWifi`, `upload/UploadController`）
-- デバイスオーナーならホーム固定・画面固定・権限の自動許可（`kiosk/Kiosk`）。手順は [docs/kiosk-setup.md](docs/kiosk-setup.md)
+- デバイスオーナーは任意。なしでも A01 接続・ロック解除での起動・ホーム画面は動き、アップロードは Android に保存済みの Wi-Fi への自動接続を使う。デバイスオーナーにするとホーム固定・画面固定・権限の自動許可（`kiosk/Kiosk`）。違いと手順は [docs/kiosk-setup.md](docs/kiosk-setup.md)
 
 ## ビルド
 
