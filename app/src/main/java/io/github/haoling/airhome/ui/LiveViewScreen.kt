@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,7 +41,18 @@ fun LiveViewScreen(controller: A01Controller, onBack: () -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controller.startLiveView() }
 
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-        TopBar("ライブビュー", onBack = onBack, busy = state.busy)
+        TopBar("ライブビュー", onBack = onBack, busy = state.busy) {
+            // RAW 同時記録の切り替え（カメラ内 RAW 現像に使う ORF を残す）
+            state.raw?.let { raw ->
+                FilterChip(
+                    selected = raw,
+                    onClick = { controller.setRaw(!raw) },
+                    enabled = state.busy == null,
+                    label = { Text(if (raw) "JPEG+RAW" else "JPEG") },
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+            }
+        }
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             val img = live
             if (img == null) {

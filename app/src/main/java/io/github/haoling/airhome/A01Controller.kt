@@ -57,6 +57,8 @@ data class UiState(
     val liveViewRunning: Boolean = false,
     val battery: String? = null,
     val cameraState: Map<String, String> = emptyMap(),
+    /** RAW 同時記録（カメラプロパティ RAW。null は未取得） */
+    val raw: Boolean? = null,
 )
 
 class LiveImage(val bitmap: Bitmap, val info: LiveViewInfo)
@@ -286,6 +288,7 @@ class A01Controller(private val context: Context) {
         camera.startLiveView(port)
         _state.update { it.copy(liveViewRunning = true) }
         log("ライブビュー開始 (UDP $port)")
+        refreshRaw()
     }
 
     fun stopLiveView() = launchOp("ライブビュー停止") {
@@ -301,6 +304,23 @@ class A01Controller(private val context: Context) {
         }
         _state.update { it.copy(liveViewRunning = false) }
         _liveImage.value = null
+    }
+
+    private fun refreshRaw() {
+        runCatching { camera.getCameraProperty("RAW") }
+            .onSuccess { v ->
+                val on = v?.let { raw -> RawEdit.plainValue(raw) == "ON" }
+                _state.update { it.copy(raw = on) }
+            }
+            .onFailure { log("RAW 設定を読めません: ${it.message}") }
+    }
+
+    /** RAW 同時記録（JPEG+RAW）のオン・オフ。撮影モードで呼ぶ */
+    fun setRaw(on: Boolean) = launchOp("RAW 設定") {
+        requireConnected()
+        camera.setCameraProperty("RAW", if (on) "ON" else "OFF")
+        refreshRaw()
+        log(if (_state.value.raw == true) "記録: JPEG+RAW" else "記録: JPEG")
     }
 
     /** 1 枚撮影（AF → レリーズ）。point はライブビュー画像の座標 */
