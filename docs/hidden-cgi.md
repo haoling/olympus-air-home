@@ -23,7 +23,7 @@ SDK の隠し API `OLYCameraPlaybackTrait.developRawImage(String path, String pa
 ### 未解明: 本文（parameters）の書式
 
 SDK は文字列を素通しするだけで、組み立てるコードがない。OA.Central も developRawImage を使っていない。
-候補（アプリの「RAW 現像（試験）」画面で切り替えて試せる）:
+試した候補:
 
 | 書式 | 例 |
 |---|---|
@@ -31,7 +31,12 @@ SDK は文字列を素通しするだけで、組み立てるコードがない�
 | `<名前/値>` 連結（SDK 公開 API の値の書き方） | `<WB/WB_AUTO><COLORTONE/VIVID>` |
 | 空 | （撮影時の設定のまま現像されることを期待） |
 
-実機で通った書式が分かったら、ここと `RawEdit.kt` を更新する。
+### 実機結果（2026-11-28、Pixel 10a + A01）: 使えない
+
+本文（setlist XML / `<名前/値>` / 項目なし / WB だけ / 意味のない `x`）とモード（play / playmaintenance）を変えても、
+すべて `HTTP 520`・`<errorcode>0xB000</errorcode><errormsg>WIFI_INTERNAL_ERROR</errormsg>`。本文長 0 だけは HTTP 411。
+本文を読む前に断られているので、A01 のファームは未対応と判断して見送り（SDK は複数機種の共通品）。
+アプリの画面からは外し、`OpcCamera.editRaw` / `RawEdit.kt` は記録として残す。
 
 ## 関連（未実装）
 

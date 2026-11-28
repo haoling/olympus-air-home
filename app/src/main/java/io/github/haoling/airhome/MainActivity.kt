@@ -21,10 +21,9 @@ import io.github.haoling.airhome.ui.AlbumScreen
 import io.github.haoling.airhome.ui.HomeScreen
 import io.github.haoling.airhome.ui.LiveViewScreen
 import io.github.haoling.airhome.ui.PhotoScreen
-import io.github.haoling.airhome.ui.RawDevelopScreen
 import io.github.haoling.airhome.ui.SettingsScreen
 
-enum class Screen { HOME, LIVEVIEW, ALBUM, PHOTO, RAW_DEVELOP, SETTINGS }
+enum class Screen { HOME, LIVEVIEW, ALBUM, PHOTO, SETTINGS }
 
 /** ホームアプリ（ランチャー）本体。HOME ボタンでもここに戻る */
 class MainActivity : ComponentActivity() {
@@ -33,7 +32,6 @@ class MainActivity : ComponentActivity() {
 
     private var screen by mutableStateOf(Screen.HOME)
     private var photo by mutableStateOf<String?>(null)
-    private var rawPath by mutableStateOf<String?>(null)
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -44,9 +42,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        savedInstanceState?.getString("screen")?.let { screen = Screen.valueOf(it) }
+        savedInstanceState?.getString("screen")?.let { n -> Screen.entries.firstOrNull { it.name == n }?.let { screen = it } }
         photo = savedInstanceState?.getString("photo")
-        rawPath = savedInstanceState?.getString("rawPath")
         if (!requestPermissionsIfNeeded() && savedInstanceState == null) autoConnectIfUnlocked("起動")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -55,7 +52,6 @@ class MainActivity : ComponentActivity() {
                 val back: () -> Unit = {
                     screen = when (screen) {
                         Screen.PHOTO -> Screen.ALBUM
-                        Screen.RAW_DEVELOP -> Screen.PHOTO
                         else -> Screen.HOME
                     }
                 }
@@ -70,10 +66,7 @@ class MainActivity : ComponentActivity() {
                     Screen.ALBUM -> AlbumScreen(controller, onBack = back, onOpen = { f ->
                         photo = f.path; screen = Screen.PHOTO
                     })
-                    Screen.PHOTO -> PhotoScreen(controller, photo, onBack = back, onDevelopRaw = { p ->
-                        rawPath = p; screen = Screen.RAW_DEVELOP
-                    })
-                    Screen.RAW_DEVELOP -> RawDevelopScreen(controller, rawPath, onBack = back)
+                    Screen.PHOTO -> PhotoScreen(controller, photo, onBack = back)
                     Screen.SETTINGS -> SettingsScreen(this, onBack = back)
                 }
               }
@@ -85,7 +78,6 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         outState.putString("screen", screen.name)
         outState.putString("photo", photo)
-        outState.putString("rawPath", rawPath)
     }
 
     /** HOME ボタン：ホーム画面に戻す */

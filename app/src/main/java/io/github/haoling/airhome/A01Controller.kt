@@ -26,9 +26,7 @@ import io.github.haoling.airhome.ble.A01BleWaker
 import io.github.haoling.airhome.ble.PowerOnResult
 import io.github.haoling.airhome.wifi.A01WifiConnector
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
@@ -432,79 +430,6 @@ class A01Controller(private val context: Context) {
             }
             .onFailure { log("位置情報の登録失敗: ${it.message}") }
     }
-
-    // ---- カメラ内 RAW 現像（edit_raw.cgi、試験実装） ----
-
-    /** 現像パラメータの候補プロパティの、今の値と選択肢 */
-    data class RawParam(val name: String, val current: String, val choices: List<String>)
-
-    suspend fun rawEditParams(): List<RawParam> = withContext(Dispatchers.IO) {
-        opMutex.withLock {
-            RawEdit.PROPERTY_CANDIDATES.mapNotNull { name ->
-                runCatching {
-                    val d = camera.getCameraPropertyDesc(name)
-                    val cur = RawEdit.plainValue(d["value"] ?: camera.getCameraProperty(name) ?: return@runCatching null)
-                    val choices = d["enum"]?.split(' ')?.filter { it.isNotBlank() }.orEmpty()
-                    RawParam(name, cur, choices)
-                }.onFailure { log("プロパティ $name を読めません: ${it.message}") }.getOrNull()
-            }
-        }
-    }
-
-    /**
-     * カメラ内 RAW 現像。preview=true なら結果の JPEG を返す（カードには保存しない）。
-     * false ならカードに JPEG を保存し、アルバムを読み直す。onProgress は 0..1。
-     */
-    suspend fun developRaw(
-        file: OpcFile,
-        body: String,
-        preview: Boolean,
-        mode: CameraMode = CameraMode.PLAY,
-        onProgress: (Float) -> Unit = {},
-    ): Bitmap? =
-        withContext(Dispatchers.IO) {
-            opMutex.withLock {
-                _state.update { it.copy(busy = if (preview) "RAW 現像（プレビュー）" else "RAW 現像（保存）") }
-                try {
-                    requireConnected()
-                    stopLiveViewInternal()
-                    switchMode(mode)
-                    // 完了通知を取りこぼさないよう、送る前から受け始める
-                    val rawEvents = Channel<CameraEvent>(Channel.UNLIMITED)
-                    val collector = launch(start = CoroutineStart.UNDISPATCHED) {
-                        events.collect { if (it.event == A01Event.PROGRESS || it.event == A01Event.RAW_EDIT_COMPLETED) rawEvents.send(it) }
-                    }
-                    try {
-                    log("edit_raw: ${file.path} method=${if (preview) "preview" else "store"} 本文=${body.replace("\n", " ").take(300)}")
-                    val r = camera.editRaw(file.path, body, preview)
-                    if (r.body.isNotEmpty()) log("edit_raw 応答: ${r.text().take(300)}")
-                    // 公式 SDK と同じく、進捗イベントを受けながら完了イベントを待つ（SDK はイベント間 10 秒で打ち切り。A01 の現像時間が不明なので 30 秒待つ）
-                    var done = false
-                    while (!done) {
-                        val e = withTimeoutOrNull(30_000) { rawEvents.receive() }
-                            ?: throw IllegalStateException("カメラから RAW 現像の完了通知が来ません")
-                        if (e.event == A01Event.RAW_EDIT_COMPLETED) done = true
-                        else RawEdit.progress(e.xml)?.let(onProgress)
-                    }
-                    } finally {
-                        collector.cancel()
-                    }
-                    log("RAW 現像完了")
-                    runCatching { camera.getState() }.onSuccess { st -> _state.update { it.copy(cameraState = st) } }
-                    if (preview) {
-                        val jpeg = camera.getRawEditPreview()
-                        log("現像プレビュー ${jpeg.size / 1024} KB")
-                        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
-                    } else {
-                        runCatching { _media.value = camera.listAllMedia() }
-                        log("カードに保存しました")
-                        null
-                    }
-                } finally {
-                    _state.update { it.copy(busy = null) }
-                }
-            }
-        }
 
     // ---- 電源オフ・切断 ----
 
