@@ -171,6 +171,15 @@ class A01Controller(private val context: Context) {
         }.onFailure { log("イベント通知に接続できません: ${it.message}") }
 
         switchMode(CameraMode.STANDALONE)
+        syncClock()
+    }
+
+    /** スマホの時刻をカメラへ送って時計を合わせる。失敗しても接続は続ける */
+    private fun syncClock() {
+        val zone = java.time.ZoneId.systemDefault()
+        runCatching { camera.setUtcTimeDiff(java.time.Instant.now(), zone) }
+            .onSuccess { log("カメラの時計を合わせました（${zone.id}）") }
+            .onFailure { log("時計合わせ失敗: ${it.message}") }
     }
 
     private fun onEvent(e: CameraEvent) {
