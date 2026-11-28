@@ -1,0 +1,140 @@
+package io.github.haoling.a01
+
+import java.io.InputStream
+
+/** カメラの動作モード（switch_cameramode.cgi の mode） */
+enum class CameraMode(val value: String) {
+    STANDALONE("standalone"),
+    REC("rec"),
+    PLAY("play"),
+    PLAY_MAINTENANCE("playmaintenance"),
+}
+
+/** ライブビューのサイズ（lvqty） */
+enum class LiveViewSize(val value: String) {
+    QVGA("0320x0240"),
+    VGA("0640x0480"),
+    SVGA("0800x0600"),
+    XGA("1024x0768"),
+    QUAD_VGA("1280x0960"),
+}
+
+/** get_resizeimg.cgi の size */
+enum class ResizeSize(val value: String) { S640("0640"), S1024("1024"), S1280("1280"), S1600("1600"), S1920("1920"), S2048("2048"), S2560("2560") }
+
+/**
+ * OPC（Wi-Fi）コマンドを型付きで呼ぶための薄いラッパー。すべてブロッキングなので I/O スレッドから呼ぶこと。
+ * 仕様: OPC 通信仕様書 1.0 第 6 章
+ */
+class OpcCamera(val http: OpcHttp = OpcHttp()) {
+
+    private fun cmd(target: String, timeoutMs: Int = http.readTimeoutMs): OpcHttp.Response {
+        val r = http.get(target, timeoutMs)
+        if (r.code != 200 && r.code != 202) {
+            val err = Xml.value(r.text(), "Errorcode")
+            throw OpcException(r.code, "HTTP ${r.code}${err?.let { " ($it)" } ?: ""}: $target")
+        }
+        return r
+    }
+
+    private fun cmdResultOk(target: String) {
+        val r = cmd(target)
+        val result = Xml.value(r.text(), "result")
+        if (result != null && result != "OK") throw OpcException(r.code, "結果が NG: $target")
+    }
+
+    // ---- システム ----
+
+    /** "OPC" が返れば対応カメラ */
+    fun getConnectMode(timeoutMs: Int = 3_000): String? =
+        Xml.value(cmd("/get_connectmode.cgi", timeoutMs).text(), "connectmode")
+
+    fun switchCommPathToWifi() { cmd("/switch_commpath.cgi?path=wifi") }
+
+    fun getCommPath(): String? = Xml.value(cmd("/get_commpath.cgi").text(), "path")
+
+    fun switchCameraMode(mode: CameraMode, lvqty: LiveViewSize? = null) {
+        val q = if (mode == CameraMode.REC && lvqty != null) "&lvqty=${lvqty.value}" else ""
+        cmdResultOk("/switch_cameramode.cgi?mode=${mode.value}$q")
+    }
+
+    fun startPushEvent(port: Int) { cmd("/start_pushevent.cgi?port=$port") }
+
+    fun stopPushEvent() { cmd("/stop_pushevent.cgi") }
+
+    /** カメラ状態（cardstatus, cardremainnum, lensmountstatus など）の要素→値 */
+    fun getState(): Map<String, String> = Xml.allValues(cmd("/get_state.cgi").text())
+
+    fun getUnusedCapacity(): Long? = Xml.value(cmd("/get_unusedcapacity.cgi").text(), "unused")?.toLongOrNull()
+
+    /** 電源オフ（202 が返る。以降 Wi-Fi は切れる） */
+    fun powerOff() { cmd("/exec_pwoff.cgi", 5_000) }
+
+    // ---- カメラプロパティ ----
+
+    fun getCameraProperty(name: String): String? =
+        Xml.value(cmd("/get_camprop.cgi?com=get&propname=$name").text(), "value")
+
+    /** ディスクリプタ（attribute, value, enum）を返す */
+    fun getCameraPropertyDesc(name: String): Map<String, String> =
+        Xml.allValues(cmd("/get_camprop.cgi?com=desc&propname=$name").text())
+
+    fun setCameraProperty(name: String, value: String) {
+        val xml = "<?xml version=\"1.0\"?>\r\n<set><value>$value</value></set>"
+        val r = http.postXml("/set_camprop.cgi?com=set&propname=$name", xml)
+        if (r.code != 200) throw OpcException(r.code, "プロパティ設定失敗 $name=$value (HTTP ${r.code})")
+    }
+
+    // ---- 撮影 ----
+
+    /** ライブビュー開始。先に UDP ポートを開いておくこと */
+    fun startLiveView(port: Int) { cmd("/exec_takemisc.cgi?com=startliveview&port=${"%05d".format(port)}") }
+
+    fun stopLiveView() { cmd("/exec_takemisc.cgi?com=stopliveview") }
+
+    fun changeLiveViewSize(size: LiveViewSize) { cmdResultOk("/exec_takemisc.cgi?com=changelvqty&lvqty=${size.value}") }
+
+    /** 撮影開始（AF→撮影）。point はライブビュー座標の AF ポイント */
+    fun takeStart(pointX: Int? = null, pointY: Int? = null) {
+        val p = if (pointX != null && pointY != null) "&point=%04dx%04d".format(pointX, pointY) else ""
+        cmd("/exec_takemotion.cgi?com=newstarttake$p")
+    }
+
+    fun takeStop() { cmd("/exec_takemotion.cgi?com=newstoptake") }
+
+    fun startMovie() { cmd("/exec_takemotion.cgi?com=newstartmovietake") }
+
+    fun stopMovie() { cmd("/exec_takemotion.cgi?com=newstopmovietake") }
+
+    /** 撮影確認画像（1024x768） */
+    fun getRecView(): ByteArray = cmd("/exec_takemisc.cgi?com=getrecview").body
+
+    /** 最後に撮影した JPEG */
+    fun getLastJpeg(): ByteArray = cmd("/exec_takemisc.cgi?com=getlastjpg", 60_000).body
+
+    // ---- 再生・転送 ----
+
+    /** ディレクトリの中身。dir 例: "/DCIM" や "/DCIM/100OLYMP" */
+    fun getImageList(dir: String): List<OpcFile> = ImageList.parse(cmd("/get_imglist.cgi?DIR=$dir").text())
+
+    /** /DCIM 以下の全ファイル（新しい順） */
+    fun listAllMedia(root: String = "/DCIM"): List<OpcFile> =
+        getImageList(root).filter { it.isDirectory }
+            .flatMap { getImageList(it.path) }
+            .filter { !it.isDirectory }
+            .sortedWith(compareByDescending<OpcFile> { it.timestamp }.thenByDescending { it.name })
+
+    /** 160x120 のサムネイル（どのモードでも可） */
+    fun getThumbnail(path: String): ByteArray = cmd("/get_thumbnail.cgi?DIR=$path").body
+
+    /** デバイス用再生画像（最大 1920x1440、再生モードのみ） */
+    fun getScreennail(path: String): ByteArray = cmd("/get_screennail.cgi?DIR=$path", 30_000).body
+
+    /** リサイズ画像（再生モードのみ） */
+    fun getResizedImage(path: String, size: ResizeSize): ByteArray =
+        cmd("/get_resizeimg.cgi?DIR=$path&size=${size.value}", 60_000).body
+
+    /** オリジナルファイルをストリームで取得 */
+    fun <T> downloadOriginal(path: String, handler: (Long, InputStream) -> T): T =
+        http.getStream(path, 120_000, handler)
+}
