@@ -76,7 +76,7 @@ fun SettingsScreen(activity: Activity, onBack: () -> Unit) {
             Section("BLE（電源オン）")
             SwitchRow("BLE で電源オンする", s.useBle) { s = s.copy(useBle = it) }
             OutlinedTextField(s.bleAddress, { s = s.copy(bleAddress = it) }, Modifier.fillMaxWidth(),
-                label = { Text("BLE アドレス（例 FC:C2:DE:32:DB:51）") }, singleLine = true)
+                label = { Text("BLE アドレス（例 AA:BB:CC:DD:EE:FF）") }, singleLine = true)
             OutlinedTextField(s.bleName, { s = s.copy(bleName = it) }, Modifier.fillMaxWidth(),
                 label = { Text("BLE 名（アドレス未入力時にスキャンで使用）") }, singleLine = true)
             OutlinedTextField(s.passcode, { s = s.copy(passcode = it) }, Modifier.fillMaxWidth(),
