@@ -149,6 +149,40 @@ class OpcCamera(val http: OpcHttp = OpcHttp()) {
     fun getResizedImage(path: String, size: ResizeSize): ByteArray =
         cmd("/get_resizeimg.cgi?DIR=$path&size=${size.value}", 60_000).body
 
+    // ---- 非公開 CGI（公式 SDK の逆コンパイルで判明。仕様書にはない） ----
+
+    /**
+     * カメラ内 RAW 現像を始める（再生モードのみ）。完了はイベント 121 で通知される。
+     * preview=true ならカードに保存せず [getRawEditPreview] で結果を取る。false ならカードに JPEG を保存。
+     * 手順と書式の詳細は [RawEdit]。
+     */
+    fun editRaw(path: String, body: String, preview: Boolean): OpcHttp.Response {
+        val target = "/edit_raw.cgi?DIR=$path&method=${if (preview) "preview" else "store"}"
+        val r = http.post(target, body, "text/plain", 60_000)
+        if (r.code != 200) {
+            val err = Xml.value(r.text(), "Errorcode")
+            throw OpcException(r.code, "HTTP ${r.code}${err?.let { " ($it)" } ?: ""}: $target ${r.text().take(200)}")
+        }
+        return r
+    }
+
+    /** RAW 現像のプレビュー（image/jpeg） */
+    fun getRawEditPreview(): ByteArray {
+        val r = cmd("/get_raweditprev.cgi", 60_000)
+        val type = r.header("content-type")
+        if (type != null && !type.startsWith("image/jpeg")) throw OpcException(r.code, "JPEG ではない応答です ($type)")
+        return r.body
+    }
+
+    /** 位置情報を登録する。nmea は GPGGA と GPRMC の 2 文（[Nmea.sentences]） */
+    fun sendLocationInfo(nmea: String) {
+        val r = http.post("/send_locationinfo.cgi?location=valid", nmea, "text/plain")
+        if (r.code != 200) throw OpcException(r.code, "位置情報の登録失敗 (HTTP ${r.code}) ${r.text().take(200)}")
+    }
+
+    /** 登録済みの位置情報を破棄する */
+    fun clearLocationInfo() { cmd("/send_locationinfo.cgi?location=void") }
+
     /** オリジナルファイルをストリームで取得 */
     fun <T> downloadOriginal(path: String, handler: (Long, InputStream) -> T): T =
         http.getStream(path, 120_000, handler)

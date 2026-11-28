@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,11 +42,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        savedInstanceState?.getString("screen")?.let { screen = Screen.valueOf(it) }
+        savedInstanceState?.getString("screen")?.let { n -> Screen.entries.firstOrNull { it.name == n }?.let { screen = it } }
         photo = savedInstanceState?.getString("photo")
         if (!requestPermissionsIfNeeded() && savedInstanceState == null) autoConnectIfUnlocked("起動")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
+              // Surface で文字色を背景に合う色（onBackground）にする。無いと暗い背景に黒い文字になる
+              Surface(color = MaterialTheme.colorScheme.background) {
                 val back: () -> Unit = {
                     screen = when (screen) {
                         Screen.PHOTO -> Screen.ALBUM
@@ -66,6 +69,7 @@ class MainActivity : ComponentActivity() {
                     Screen.PHOTO -> PhotoScreen(controller, photo, onBack = back)
                     Screen.SETTINGS -> SettingsScreen(this, onBack = back)
                 }
+              }
             }
         }
     }

@@ -20,6 +20,8 @@ import io.github.haoling.a01.LiveViewSize
 import io.github.haoling.a01.OpcCamera
 import io.github.haoling.a01.OpcFile
 import io.github.haoling.a01.OpcHttp
+import io.github.haoling.a01.RawEdit
+import io.github.haoling.a01.Nmea
 import io.github.haoling.airhome.ble.A01BleWaker
 import io.github.haoling.airhome.ble.PowerOnResult
 import io.github.haoling.airhome.wifi.A01WifiConnector
@@ -53,6 +55,8 @@ data class UiState(
     val liveViewRunning: Boolean = false,
     val battery: String? = null,
     val cameraState: Map<String, String> = emptyMap(),
+    /** RAW 同時記録（カメラプロパティ RAW。null は未取得） */
+    val raw: Boolean? = null,
 )
 
 class LiveImage(val bitmap: Bitmap, val info: LiveViewInfo)
@@ -86,6 +90,8 @@ class A01Controller(private val context: Context) {
     private var network: Network? = null
     private var eventReceiver: EventReceiver? = null
     private var liveView: LiveViewReceiver? = null
+    private val geo = GeoTagger(context, ::log)
+    @Volatile private var lastGeoSentAt = 0L
 
     private val counterPrefs = context.getSharedPreferences("upload", Context.MODE_PRIVATE)
     private val _savedSinceUpload = MutableStateFlow(counterPrefs.getInt("savedSinceUpload", 0))
@@ -187,6 +193,7 @@ class A01Controller(private val context: Context) {
             _state.update { it.copy(conn = ConnState.CONNECTED) }
             log("A01 に接続しました")
             refreshState()
+            startGeotagIfEnabled()
         } catch (e: Exception) {
             _state.update { it.copy(conn = ConnState.DISCONNECTED) }
             throw e
@@ -279,6 +286,7 @@ class A01Controller(private val context: Context) {
         camera.startLiveView(port)
         _state.update { it.copy(liveViewRunning = true) }
         log("ライブビュー開始 (UDP $port)")
+        refreshRaw()
     }
 
     fun stopLiveView() = launchOp("ライブビュー停止") {
@@ -296,9 +304,27 @@ class A01Controller(private val context: Context) {
         _liveImage.value = null
     }
 
+    private fun refreshRaw() {
+        runCatching { camera.getCameraProperty("RAW") }
+            .onSuccess { v ->
+                val on = v?.let { raw -> RawEdit.plainValue(raw) == "ON" }
+                _state.update { it.copy(raw = on) }
+            }
+            .onFailure { log("RAW 設定を読めません: ${it.message}") }
+    }
+
+    /** RAW 同時記録（JPEG+RAW）のオン・オフ。撮影モードで呼ぶ */
+    fun setRaw(on: Boolean) = launchOp("RAW 設定") {
+        requireConnected()
+        camera.setCameraProperty("RAW", if (on) "ON" else "OFF")
+        refreshRaw()
+        log(if (_state.value.raw == true) "記録: JPEG+RAW" else "記録: JPEG")
+    }
+
     /** 1 枚撮影（AF → レリーズ）。point はライブビュー画像の座標 */
     fun takePicture(pointX: Int? = null, pointY: Int? = null) = launchOp("撮影中") {
         requireConnected()
+        if (System.currentTimeMillis() - lastGeoSentAt > 60_000) geo.last()?.let { sendLocation(it) }
         camera.takeStart(pointX, pointY)
         // 撮影開始/完了を待ってからレリーズ終了を送る（来なくても最大 3 秒で進める）
         withTimeoutOrNull(3_000) {
@@ -367,6 +393,44 @@ class A01Controller(private val context: Context) {
         }
     }
 
+    // ---- 位置情報（send_locationinfo.cgi） ----
+
+    /** 設定がオンなら位置情報の監視を始め、届くたびに A01 へ登録する（撮影した写真の Exif に入る） */
+    fun startGeotagIfEnabled() {
+        if (!A01Settings.load(context).geotag) {
+            geo.stop()
+            return
+        }
+        if (_state.value.conn != ConnState.CONNECTED) return
+        geo.start { loc -> scope.launch { sendLocation(loc) } }
+    }
+
+    /** 設定をオフにしたとき: 監視をやめ、カメラに登録済みの位置も消す */
+    fun stopGeotag() {
+        geo.stop()
+        if (_state.value.conn == ConnState.CONNECTED) {
+            scope.launch { runCatching { camera.clearLocationInfo() }.onSuccess { log("位置情報の登録を消しました") } }
+        }
+    }
+
+    private fun sendLocation(loc: android.location.Location) {
+        if (_state.value.conn != ConnState.CONNECTED) return
+        val nmea = Nmea.sentences(
+            loc.latitude, loc.longitude,
+            altitudeM = if (loc.hasAltitude()) loc.altitude else null,
+            time = java.time.Instant.ofEpochMilli(loc.time),
+            speedMps = if (loc.hasSpeed()) loc.speed.toDouble() else null,
+            bearingDeg = if (loc.hasBearing()) loc.bearing.toDouble() else null,
+        )
+        runCatching { camera.sendLocationInfo(nmea) }
+            .onSuccess {
+                val first = lastGeoSentAt == 0L
+                lastGeoSentAt = System.currentTimeMillis()
+                if (first) log("位置情報を登録しました（%.5f, %.5f ±%.0fm）".format(loc.latitude, loc.longitude, loc.accuracy))
+            }
+            .onFailure { log("位置情報の登録失敗: ${it.message}") }
+    }
+
     // ---- 電源オフ・切断 ----
 
     fun powerOff() = launchOp("電源オフ") {
@@ -386,6 +450,7 @@ class A01Controller(private val context: Context) {
     }
 
     private fun disconnectInternal() {
+        geo.stop()
         eventReceiver?.stop()
         eventReceiver = null
         wifi.release()
