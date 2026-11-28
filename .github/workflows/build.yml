@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# 同じブランチで新しいプッシュがあったら古いビルドは止める
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,6 +24,9 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # 依存ライブラリと Gradle ビルドキャッシュを main で保存し、PR でも読み込む
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: テストと APK ビルド
         run: ./gradlew --console=plain :a01-protocol:test :app:assembleDebug
       - uses: actions/upload-artifact@v4
