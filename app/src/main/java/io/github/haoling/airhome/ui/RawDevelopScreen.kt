@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.haoling.a01.CameraMode
 import io.github.haoling.a01.RawEdit
 import io.github.haoling.a01.RawEditBodyFormat
 import io.github.haoling.airhome.A01Controller
@@ -105,7 +106,7 @@ fun RawDevelopScreen(controller: A01Controller, path: String?, onBack: () -> Uni
         if (f != null) scope.launch {
             message = null
             progress = 0f
-            runCatching { controller.developRaw(f, body, preview) { progress = it } }
+            runCatching { controller.developRaw(f, body, preview, onProgress = { progress = it }) }
                 .onSuccess { bmp ->
                     if (preview) {
                         result = bmp
@@ -131,11 +132,44 @@ fun RawDevelopScreen(controller: A01Controller, path: String?, onBack: () -> Uni
             for (fmt in RawEditBodyFormat.entries) {
                 message = "試験中: ${fmt.label}"
                 progress = 0f
-                val r = runCatching { controller.developRaw(f, RawEdit.body(fmt, values0), true) { progress = it } }
+                val r = runCatching { controller.developRaw(f, RawEdit.body(fmt, values0), true, onProgress = { progress = it }) }
                 r.getOrNull()?.let { result = it }
                 val line = "${fmt.label}: " + r.fold({ if (it != null) "成功" else "完了したが画像なし" }, { "失敗 ${it.message?.take(80)}" })
                 controller.log("書式試験 $line")
                 results += line
+            }
+            progress = null
+            message = results.joinToString("\n")
+        }
+    }
+
+    // 本文以外の原因（モード・本文の中身の有無）を切り分けるための試験
+    val probe = {
+        val f = file
+        if (f != null) scope.launch {
+            val wb = values["WB"] ?: "WB_AUTO"
+            val cases = listOf(
+                Triple("play / 意味のない本文 x", CameraMode.PLAY, "x"),
+                Triple("play / setlist 項目なし", CameraMode.PLAY, RawEdit.body(RawEditBodyFormat.SETLIST_XML, emptyMap())),
+                Triple("play / setlist WB だけ", CameraMode.PLAY, RawEdit.body(RawEditBodyFormat.SETLIST_XML, mapOf("WB" to wb))),
+                Triple("play / set+value 形式", CameraMode.PLAY, "<?xml version=\"1.0\"?>\r\n<set><value>$wb</value></set>"),
+                Triple("playmaintenance / setlist", CameraMode.PLAY_MAINTENANCE, RawEdit.body(RawEditBodyFormat.SETLIST_XML, mapOf("WB" to wb))),
+                Triple("playmaintenance / <名前/値>", CameraMode.PLAY_MAINTENANCE, "<WB/$wb>"),
+            )
+            val results = mutableListOf<String>()
+            for ((label, mode, b) in cases) {
+                message = "試験中: $label"
+                progress = 0f
+                val r = runCatching { controller.developRaw(f, b, true, mode, onProgress = { progress = it }) }
+                r.getOrNull()?.let { result = it }
+                val err = r.exceptionOrNull()?.message
+                val short = err?.let { e ->
+                    val code = Regex("HTTP (\\d+)").find(e)?.groupValues?.get(1) ?: "?"
+                    val ec = Regex("<errorcode>([^<]*)</errorcode>", RegexOption.IGNORE_CASE).find(e)?.groupValues?.get(1)
+                    "失敗 HTTP $code${ec?.let { " $it" } ?: ""}" + if (code == "?") " ${e.take(60)}" else ""
+                } ?: if (r.getOrNull() != null) "成功" else "完了したが画像なし"
+                controller.log("切り分け $label: $short")
+                results += "$label: $short"
             }
             progress = null
             message = results.joinToString("\n")
@@ -164,6 +198,9 @@ fun RawDevelopScreen(controller: A01Controller, path: String?, onBack: () -> Uni
 
             OutlinedButton(onClick = { tryAll() }, enabled = file != null && state.busy == null, modifier = Modifier.fillMaxWidth()) {
                 Text("書式を全部試す（プレビュー）")
+            }
+            OutlinedButton(onClick = { probe() }, enabled = file != null && state.busy == null, modifier = Modifier.fillMaxWidth()) {
+                Text("原因の切り分け（6 通り）")
             }
 
             Text("現像の設定（チェックしたものだけ送ります。初期値はカメラの今の設定）", style = MaterialTheme.typography.titleSmall)

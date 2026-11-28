@@ -455,14 +455,20 @@ class A01Controller(private val context: Context) {
      * カメラ内 RAW 現像。preview=true なら結果の JPEG を返す（カードには保存しない）。
      * false ならカードに JPEG を保存し、アルバムを読み直す。onProgress は 0..1。
      */
-    suspend fun developRaw(file: OpcFile, body: String, preview: Boolean, onProgress: (Float) -> Unit = {}): Bitmap? =
+    suspend fun developRaw(
+        file: OpcFile,
+        body: String,
+        preview: Boolean,
+        mode: CameraMode = CameraMode.PLAY,
+        onProgress: (Float) -> Unit = {},
+    ): Bitmap? =
         withContext(Dispatchers.IO) {
             opMutex.withLock {
                 _state.update { it.copy(busy = if (preview) "RAW 現像（プレビュー）" else "RAW 現像（保存）") }
                 try {
                     requireConnected()
                     stopLiveViewInternal()
-                    switchMode(CameraMode.PLAY)
+                    switchMode(mode)
                     // 完了通知を取りこぼさないよう、送る前から受け始める
                     val rawEvents = Channel<CameraEvent>(Channel.UNLIMITED)
                     val collector = launch(start = CoroutineStart.UNDISPATCHED) {
