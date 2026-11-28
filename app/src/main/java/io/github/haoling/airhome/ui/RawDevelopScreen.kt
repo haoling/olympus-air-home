@@ -122,6 +122,26 @@ fun RawDevelopScreen(controller: A01Controller, path: String?, onBack: () -> Uni
         }
     }
 
+    // 書式の候補を順にプレビューで試し、結果を並べる（実機での書式探し用）
+    val tryAll = {
+        val f = file
+        if (f != null) scope.launch {
+            val values0 = params.filter { enabled[it.name] == true }.associate { it.name to (values[it.name] ?: it.current) }
+            val results = mutableListOf<String>()
+            for (fmt in RawEditBodyFormat.entries) {
+                message = "試験中: ${fmt.label}"
+                progress = 0f
+                val r = runCatching { controller.developRaw(f, RawEdit.body(fmt, values0), true) { progress = it } }
+                r.getOrNull()?.let { result = it }
+                val line = "${fmt.label}: " + r.fold({ if (it != null) "成功" else "完了したが画像なし" }, { "失敗 ${it.message?.take(80)}" })
+                controller.log("書式試験 $line")
+                results += line
+            }
+            progress = null
+            message = results.joinToString("\n")
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         TopBar("RAW 現像（試験）", onBack = onBack, busy = state.busy)
         Column(
@@ -140,6 +160,10 @@ fun RawDevelopScreen(controller: A01Controller, path: String?, onBack: () -> Uni
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { run(true) }, enabled = file != null && state.busy == null, modifier = Modifier.weight(1f)) { Text("プレビュー") }
                 OutlinedButton(onClick = { run(false) }, enabled = file != null && state.busy == null, modifier = Modifier.weight(1f)) { Text("カードに保存") }
+            }
+
+            OutlinedButton(onClick = { tryAll() }, enabled = file != null && state.busy == null, modifier = Modifier.fillMaxWidth()) {
+                Text("書式を全部試す（プレビュー）")
             }
 
             Text("現像の設定（チェックしたものだけ送ります。初期値はカメラの今の設定）", style = MaterialTheme.typography.titleSmall)
