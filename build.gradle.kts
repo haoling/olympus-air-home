@@ -1,6 +1,3 @@
-plugins {
-    // Kotlin プラグインはルートで一度だけ読み込む（サブプロジェクトごとの多重読み込みを避ける）
-    id("org.jetbrains.kotlin.jvm") apply false
-    id("org.jetbrains.kotlin.android") apply false
-    id("org.jetbrains.kotlin.plugin.compose") apply false
-}
+// プラグインは各モジュールで読み込む。
+// （ルートで Kotlin だけ読み込むと、app で AGP のクラスが見えずに失敗する。
+//   ルートで AGP も読み込むと、Android SDK/AGP を取得できない環境で a01-protocol 単体のテストができなくなる）
