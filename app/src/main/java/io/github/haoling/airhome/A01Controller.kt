@@ -20,8 +20,11 @@ import io.github.haoling.a01.LiveViewSize
 import io.github.haoling.a01.OpcCamera
 import io.github.haoling.a01.OpcFile
 import io.github.haoling.a01.OpcHttp
-import io.github.haoling.a01.RawEdit
 import io.github.haoling.a01.Nmea
+import io.github.haoling.a01.CameraProps
+import io.github.haoling.a01.MySet
+import io.github.haoling.a01.PropDesc
+import io.github.haoling.a01.Shooting
 import io.github.haoling.airhome.ble.A01BleWaker
 import io.github.haoling.airhome.ble.PowerOnResult
 import io.github.haoling.airhome.wifi.A01WifiConnector
@@ -80,6 +83,13 @@ class A01Controller(private val context: Context) {
 
     private val _media = MutableStateFlow<List<OpcFile>>(emptyList())
     val media: StateFlow<List<OpcFile>> = _media.asStateFlow()
+
+    private val _props = MutableStateFlow<Map<String, PropDesc>>(emptyMap())
+    /** いまの撮影モードで使えるプロパティの値と選択肢（desclist）。ライブビュー中に更新する */
+    val props: StateFlow<Map<String, PropDesc>> = _props.asStateFlow()
+    private var propsRefreshJob: Job? = null
+
+    val mySets = MySetStore(context)
 
     private val events = MutableSharedFlow<CameraEvent>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -237,6 +247,7 @@ class A01Controller(private val context: Context) {
     private fun onEvent(e: CameraEvent) {
         log("event: $e")
         if (e.event == A01Event.BATTERY_CHANGED) scope.launch { refreshBattery() }
+        if (e.event == A01Event.PROPERTY_CHANGED && _state.value.liveViewRunning) schedulePropsRefresh()
         events.tryEmit(e)
     }
 
@@ -286,7 +297,7 @@ class A01Controller(private val context: Context) {
         camera.startLiveView(port)
         _state.update { it.copy(liveViewRunning = true) }
         log("ライブビュー開始 (UDP $port)")
-        refreshRaw()
+        loadProps()
     }
 
     fun stopLiveView() = launchOp("ライブビュー停止") {
@@ -304,21 +315,70 @@ class A01Controller(private val context: Context) {
         _liveImage.value = null
     }
 
-    private fun refreshRaw() {
-        runCatching { camera.getCameraProperty("RAW") }
-            .onSuccess { v ->
-                val on = v?.let { raw -> RawEdit.plainValue(raw) == "ON" }
-                _state.update { it.copy(raw = on) }
+    // ---- 撮影設定（desclist / setlist） ----
+
+    /** desclist を読み直す（撮影モードで項目が変わるので、設定を変えるたびに読む） */
+    private fun loadProps() {
+        runCatching { camera.getDescList() }
+            .onSuccess { d ->
+                _props.value = d
+                _state.update { it.copy(raw = d["RAW"]?.value?.let { v -> v == "ON" }) }
             }
-            .onFailure { log("RAW 設定を読めません: ${it.message}") }
+            .onFailure { log("撮影設定を読めません: ${it.message}") }
     }
 
-    /** RAW 同時記録（JPEG+RAW）のオン・オフ。撮影モードで呼ぶ */
-    fun setRaw(on: Boolean) = launchOp("RAW 設定") {
+    /** カメラ側で値が変わった（イベント 206）ときは、まとめて 1 回読み直す */
+    private fun schedulePropsRefresh() {
+        propsRefreshJob?.cancel()
+        propsRefreshJob = scope.launch {
+            delay(1_500)
+            if (_state.value.busy == null && _state.value.liveViewRunning) opMutex.withLock { loadProps() }
+        }
+    }
+
+    /** 撮影設定を 1 つ変える */
+    fun setProp(name: String, value: String) = launchOp("設定変更") {
         requireConnected()
-        camera.setCameraProperty("RAW", if (on) "ON" else "OFF")
-        refreshRaw()
-        log(if (_state.value.raw == true) "記録: JPEG+RAW" else "記録: JPEG")
+        propsRefreshJob?.cancel()
+        camera.setCameraProperty(name, value)
+        log("${Shooting.propLabel(name)}: ${Shooting.valueLabel(name, value)}")
+        loadProps()
+    }
+
+    /** いまの撮影設定をマイセットとして保存（overwrite を渡せばそれを上書き） */
+    fun saveMySet(name: String, overwrite: MySet? = null): MySet? {
+        val values = Shooting.mySetValues(_props.value)
+        if (values.isEmpty()) { log("撮影設定をまだ読めていません"); return null }
+        val set = MySet(overwrite?.id ?: System.currentTimeMillis().toString(), name, values)
+        mySets.put(set)
+        log("マイセット「$name」を保存しました（${values.size} 項目）")
+        return set
+    }
+
+    /**
+     * マイセットを一括で適用する（set_camprop.cgi?com=setlist）。撮影モードでないと書けないので rec にする。
+     * 設定できなかった項目は、モード変更のあとに 1 つずつ設定し直す。
+     */
+    fun applyMySet(set: MySet) = launchOp("マイセット適用") {
+        requireConnected()
+        propsRefreshJob?.cancel()
+        if (_state.value.mode != CameraMode.REC) switchMode(CameraMode.REC)
+        val notSet = try {
+            camera.setCameraProperties(set.values)
+        } catch (e: Exception) {
+            log("一括設定できないので 1 つずつ設定します: ${e.message}")
+            set.values.keys.toList()
+        }
+        val failed = ArrayList<String>()
+        if (notSet.isNotEmpty()) {
+            loadProps()
+            CameraProps.orderForSet(set.values.filterKeys { it in notSet }).forEach { (k, v) ->
+                if (_props.value[k]?.value == v) return@forEach
+                runCatching { camera.setCameraProperty(k, v) }.onFailure { failed += Shooting.propLabel(k) }
+            }
+        }
+        loadProps()
+        log("マイセット「${set.name}」を適用しました" + if (failed.isNotEmpty()) "（設定できなかった項目: ${failed.joinToString()}）" else "")
     }
 
     /** 1 枚撮影（AF → レリーズ）。point はライブビュー画像の座標 */
@@ -457,6 +517,7 @@ class A01Controller(private val context: Context) {
         network = null
         http.socketFactory = SocketFactory.getDefault()
         _media.value = emptyList()
+        _props.value = emptyMap()
         thumbCache.evictAll()
         _state.value = UiState()
     }

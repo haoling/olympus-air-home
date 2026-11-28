@@ -100,6 +100,31 @@ class OpcCamera(val http: OpcHttp = OpcHttp()) {
         if (r.code != 200) throw OpcException(r.code, "プロパティ設定失敗 $name=$value (HTTP ${r.code})")
     }
 
+    /** いまの撮影モードで使える全プロパティのディスクリプタ（値と選択肢）。公式 SDK が接続時に読むもの */
+    fun getDescList(): LinkedHashMap<String, PropDesc> =
+        CameraProps.parseDescList(cmd("/get_camprop.cgi?com=desc&propname=desclist").text())
+
+    /** 複数プロパティの値をまとめて読む（getlist） */
+    fun getCameraProperties(names: Collection<String>): LinkedHashMap<String, String> {
+        val r = http.postXml("/get_camprop.cgi?com=getlist", CameraProps.getListXml(names))
+        if (r.code != 200) throw OpcException(r.code, "プロパティ一括取得失敗 (HTTP ${r.code})")
+        return CameraProps.parseGetList(r.text())
+    }
+
+    /**
+     * 複数プロパティをまとめて設定する（setlist）。設定できなかったプロパティ名を返す。
+     * 書く順序に制約があるので [CameraProps.orderForSet] の順で送る。
+     */
+    fun setCameraProperties(values: Map<String, String>): List<String> {
+        if (values.isEmpty()) return emptyList()
+        val r = http.postXml("/set_camprop.cgi?com=setlist", CameraProps.setListXml(values))
+        if (r.code != 200) {
+            val err = Xml.value(r.text(), "errorcode") ?: Xml.value(r.text(), "Errorcode")
+            throw OpcException(r.code, "プロパティ一括設定失敗 (HTTP ${r.code}${err?.let { ", $it" } ?: ""})")
+        }
+        return CameraProps.parseNotSet(r.text())
+    }
+
     // ---- 撮影 ----
 
     /** ライブビュー開始。先に UDP ポートを開いておくこと */
