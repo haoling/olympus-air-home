@@ -24,6 +24,8 @@ data class A01Settings(
     val internetPassword: String = "",
     /** アップロード開始時に Google フォトを開く（同期のきっかけ） */
     val openPhotosOnUpload: Boolean = true,
+    /** 「ほかのホーム」ボタンで開くホームアプリのパッケージ名 */
+    val otherLauncherPackage: String = "",
 ) {
     companion object {
         private const val PREF = "a01"
@@ -45,6 +47,7 @@ data class A01Settings(
                 internetSsid = p.getString("internetSsid", "") ?: "",
                 internetPassword = p.getString("internetPassword", "") ?: "",
                 openPhotosOnUpload = p.getBoolean("openPhotosOnUpload", d.openPhotosOnUpload),
+                otherLauncherPackage = p.getString("otherLauncherPackage", "") ?: "",
             )
         }
     }
@@ -64,6 +67,7 @@ data class A01Settings(
             .putString("internetSsid", internetSsid.trim())
             .putString("internetPassword", internetPassword)
             .putBoolean("openPhotosOnUpload", openPhotosOnUpload)
+            .putString("otherLauncherPackage", otherLauncherPackage)
             .apply()
     }
 }

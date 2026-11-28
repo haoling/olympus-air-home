@@ -1,5 +1,6 @@
 package io.github.haoling.airhome.ui
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CloudUpload
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.haoling.airhome.AirHomeApp
 import io.github.haoling.airhome.ConnState
+import io.github.haoling.airhome.OtherLauncher
 import io.github.haoling.airhome.Screen
 import io.github.haoling.airhome.upload.UploadPhase
 import io.github.haoling.airhome.upload.UploadState
@@ -122,7 +125,14 @@ fun HomeScreen(app: AirHomeApp, onNavigate: (Screen) -> Unit) {
                     }
                 }
             }
-            TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "ログを隠す" else "ログを表示") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "ログを隠す" else "ログを表示") }
+                Spacer(Modifier.weight(1f))
+                // 控えめな位置に、ほかのホームアプリを開くボタン（どれを開くかは設定で選ぶ）
+                TextButton(onClick = { (context as? Activity)?.let { OtherLauncher.launch(it) } }) {
+                    Icon(Icons.Default.Apps, null); Spacer(Modifier.padding(2.dp)); Text("ほかのホーム")
+                }
+            }
         }
         if (showLog) LogView(controller.log.collectAsStateWithLifecycle().value, Modifier.weight(1f))
     }

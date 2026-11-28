@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.haoling.airhome.A01Settings
+import io.github.haoling.airhome.OtherLauncher
 import io.github.haoling.airhome.kiosk.Kiosk
 
 @Composable
@@ -40,6 +43,7 @@ fun SettingsScreen(activity: Activity, onBack: () -> Unit) {
     var s by remember { mutableStateOf(A01Settings.load(activity)) }
     val isOwner = remember { Kiosk.isDeviceOwner(activity) }
     var confirmRelease by remember { mutableStateOf(false) }
+    val launchers = remember { OtherLauncher.list(activity) }
     val save = {
         s.save(activity)
         if (isOwner) {
@@ -86,6 +90,21 @@ fun SettingsScreen(activity: Activity, onBack: () -> Unit) {
                 label = { Text("SSID") }, singleLine = true, enabled = isOwner)
             PasswordField("パスワード", s.internetPassword, enabled = isOwner) { s = s.copy(internetPassword = it) }
             SwitchRow("アップロード時に Google フォトを開く", s.openPhotosOnUpload) { s = s.copy(openPhotosOnUpload = it) }
+
+            Section("ほかのホーム")
+            Text("ホーム画面の「ほかのホーム」で開くホームアプリ", style = MaterialTheme.typography.bodySmall)
+            if (launchers.isEmpty()) {
+                Text("ほかのホームアプリが入っていません", style = MaterialTheme.typography.bodyMedium)
+            }
+            launchers.forEach { l ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { s = s.copy(otherLauncherPackage = l.packageName) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = s.otherLauncherPackage == l.packageName, onClick = { s = s.copy(otherLauncherPackage = l.packageName) })
+                    Text(l.label)
+                }
+            }
 
             Section("キオスク")
             Text(
