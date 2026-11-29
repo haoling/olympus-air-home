@@ -50,6 +50,7 @@ fun LiveViewScreen(controller: A01Controller, onBack: () -> Unit) {
     val live by controller.liveImage.collectAsStateWithLifecycle()
     val descs by controller.props.collectAsStateWithLifecycle()
     val mySets by controller.mySets.list.collectAsStateWithLifecycle()
+    val propsError by controller.propsError.collectAsStateWithLifecycle()
 
     var selected by remember { mutableStateOf<String?>(null) }
     var showPanel by remember { mutableStateOf(false) }
@@ -127,7 +128,8 @@ fun LiveViewScreen(controller: A01Controller, onBack: () -> Unit) {
         selected?.let { p -> descs[p] }?.let { d ->
             ValueScale(d, enabled = canSet, onPick = { v -> controller.setProp(d.name, v) })
         }
-        SettingsBar(descs, selected, onSelect = { selected = it }, onSwipeUp = { if (descs.isNotEmpty()) showPanel = true })
+        SettingsBar(descs, selected, onSelect = { selected = it }, onSwipeUp = { if (descs.isNotEmpty()) showPanel = true },
+            error = propsError, onReload = { controller.reloadProps() })
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
             Button(
                 onClick = { controller.takePicture() },

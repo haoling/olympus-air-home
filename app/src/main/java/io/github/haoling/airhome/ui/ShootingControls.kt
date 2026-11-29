@@ -68,6 +68,8 @@ fun SettingsBar(
     onSelect: (String?) -> Unit,
     onSwipeUp: () -> Unit,
     modifier: Modifier = Modifier,
+    error: String? = null,
+    onReload: () -> Unit = {},
 ) {
     val items = Shooting.barItems(descs)
     Column(
@@ -84,7 +86,12 @@ fun SettingsBar(
             Box(Modifier.width(36.dp).height(4.dp).background(Color(0x66FFFFFF), RoundedCornerShape(2.dp)))
         }
         if (items.isEmpty()) {
-            Text("撮影設定を読み込み中…", color = Color.Gray, modifier = Modifier.padding(12.dp))
+            Text(
+                if (error != null) "撮影設定を読めませんでした（押すと読み直します）\n$error" else "撮影設定を読み込み中…（押すと読み直します）",
+                color = if (error != null) Color(0xFFFF8A80) else Color.Gray,
+                fontSize = 13.sp,
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onReload).padding(12.dp),
+            )
         } else {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),

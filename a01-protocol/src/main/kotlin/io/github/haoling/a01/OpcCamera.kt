@@ -104,6 +104,10 @@ class OpcCamera(val http: OpcHttp = OpcHttp()) {
     fun getDescList(): LinkedHashMap<String, PropDesc> =
         CameraProps.parseDescList(cmd("/get_camprop.cgi?com=desc&propname=desclist").text())
 
+    /** 1 プロパティのディスクリプタ（desclist が使えないときの代わり） */
+    fun getPropDesc(name: String): PropDesc? =
+        CameraProps.parseDescList(cmd("/get_camprop.cgi?com=desc&propname=$name").text())[name]
+
     /** 複数プロパティの値をまとめて読む（getlist） */
     fun getCameraProperties(names: Collection<String>): LinkedHashMap<String, String> {
         val r = http.postXml("/get_camprop.cgi?com=getlist", CameraProps.getListXml(names))

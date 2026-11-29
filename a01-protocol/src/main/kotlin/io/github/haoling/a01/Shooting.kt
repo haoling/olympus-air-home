@@ -107,6 +107,34 @@ object Shooting {
         return out
     }
 
+    /**
+     * desclist が使えないとき 1 つずつ読むプロパティ名。いまの値（分かっている分）に応じて、
+     * WB 補正・仕上がり設定・アートのタイプなど依存するものも足す。値が増えるたびに呼び直すと全部そろう。
+     */
+    fun candidateProps(values: Map<String, String>): List<String> {
+        val out = linkedSetOf(
+            "TAKEMODE", "SHUTTER", "APERTURE", "EXPREV", "ISO", "WB", "AE", "FOCUS_STILL", "FACE_SCAN",
+            "TAKE_DRIVE", "COLORTONE", "RECENTLY_ART_FILTER",
+            "TONE_CONTROL_HIGH", "TONE_CONTROL_MIDDLE", "TONE_CONTROL_LOW",
+            "ASPECT_RATIO", "IMAGESIZE", "COMPRESSIBILITY_RATIO", "RAW",
+        )
+        val wb = values["WB"]
+        WB_REV_SUFFIX[wb]?.let { s -> out += "WB_REV_$s"; out += "WB_REV_G_$s" }
+        if (wb == "WB_CUSTOM1") out += "CUSTOM_WB_KELVIN_1"
+        if (wb == "WB_AUTO") out += "AUTO_WB_DENKYU_COLORED_LEAVING"
+        if (values["TAKE_DRIVE"] == "DRIVE_CONTINUE") out += "CONTINUOUS_SHOOTING_VELOCITY"
+        val tone = values["COLORTONE"]
+        PICTURE_SUFFIX[tone]?.let { s -> PICTURE_PREFIX.forEach { out += it + s } }
+        if (tone == "COLOR_CREATOR") { out += "COLOR_CREATOR_COLOR"; out += "COLOR_CREATOR_VIVID" }
+        if (tone == "Monotone") { out += "MONOTONEFILTER_MONOCHROME"; out += "MONOTONECOLOR_MONOCHROME" }
+        currentArt(values)?.let { art ->
+            out += "ART_EFFECT_TYPE_$art"; out += "ART_EFFECT_HYBRID_$art"
+            if (art == "PARTCOLOR") out += "COLOR_PHASE"
+            if (art == "ROUGH_MONOCHROME" || art == "DRAMATIC_TONE") { out += "MONOTONEFILTER_$art"; out += "MONOTONECOLOR_$art" }
+        }
+        return out.toList()
+    }
+
     /** 下端バーに並べる項目（PEN のライブビュー下段に近い並び）。押すと目盛りで選べる */
     fun barItems(descs: Map<String, PropDesc>): List<SettingItem> {
         val panel = panelItems(descs).map { it.prop }.toSet()

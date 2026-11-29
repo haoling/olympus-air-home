@@ -317,14 +317,63 @@ class A01Controller(private val context: Context) {
 
     // ---- 撮影設定（desclist / setlist） ----
 
-    /** desclist を読み直す（撮影モードで項目が変わるので、設定を変えるたびに読む） */
+    private val _propsError = MutableStateFlow<String?>(null)
+    /** 撮影設定が読めなかったときの理由（設定バーに出す） */
+    val propsError: StateFlow<String?> = _propsError.asStateFlow()
+    /** desclist で読めるか（だめなら 1 項目ずつ読む） */
+    @Volatile private var descListOk = true
+    /** 1 項目ずつ読むとき、いまのモードで無かったもの（モードが変わったら忘れる） */
+    private val missingProps = HashSet<String>()
+    private var missingForMode: String? = null
+
+    /** 撮影設定を読み直す（撮影モードで項目が変わるので、設定を変えるたびに読む） */
     private fun loadProps() {
-        runCatching { camera.getDescList() }
-            .onSuccess { d ->
-                _props.value = d
-                _state.update { it.copy(raw = d["RAW"]?.value?.let { v -> v == "ON" }) }
+        if (descListOk) {
+            val r = runCatching { camera.getDescList() }
+            val d = r.getOrNull()
+            if (d != null && "TAKEMODE" in d) {
+                publishProps(d, "desclist")
+                return
             }
-            .onFailure { log("撮影設定を読めません: ${it.message}") }
+            log("desclist が使えないので 1 項目ずつ読みます（" +
+                (r.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "${d?.size ?: 0} 項目、TAKEMODE なし") + "）")
+            descListOk = false
+        }
+        val map = LinkedHashMap<String, PropDesc>()
+        var lastError: Throwable? = null
+        repeat(4) {
+            val mode = map["TAKEMODE"]?.value
+            if (mode != null && mode != missingForMode) { missingProps.clear(); missingForMode = mode }
+            val names = Shooting.candidateProps(map.mapValues { it.value.value }).filter { it !in map && it !in missingProps }
+            if (names.isEmpty()) return@repeat
+            names.forEach { n ->
+                runCatching { camera.getPropDesc(n) }
+                    .onSuccess { d -> if (d != null) map[n] = d else missingProps += n }
+                    .onFailure { e -> missingProps += n; if (n == "TAKEMODE") lastError = e }
+            }
+        }
+        if ("TAKEMODE" !in map) {
+            val msg = lastError?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "TAKEMODE を読めません"
+            log("撮影設定を読めません: $msg")
+            _propsError.value = msg
+            return
+        }
+        publishProps(map, "1 項目ずつ")
+    }
+
+    private fun publishProps(d: Map<String, PropDesc>, how: String) {
+        val first = _props.value.isEmpty()
+        _props.value = d
+        _propsError.value = null
+        _state.update { it.copy(raw = d["RAW"]?.value?.let { v -> v == "ON" }) }
+        if (first) log("撮影設定 ${d.size} 項目を読みました（$how、設定できる項目 ${Shooting.panelItems(d).size}）")
+    }
+
+    /** 設定バーの「再読み込み」 */
+    fun reloadProps() = launchOp("撮影設定の読み込み") {
+        requireConnected()
+        descListOk = true
+        loadProps()
     }
 
     /** カメラ側で値が変わった（イベント 206）ときは、まとめて 1 回読み直す */
@@ -518,6 +567,7 @@ class A01Controller(private val context: Context) {
         http.socketFactory = SocketFactory.getDefault()
         _media.value = emptyList()
         _props.value = emptyMap()
+        _propsError.value = null
         thumbCache.evictAll()
         _state.value = UiState()
     }

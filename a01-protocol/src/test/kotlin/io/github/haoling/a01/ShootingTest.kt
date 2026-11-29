@@ -116,4 +116,17 @@ class ShootingTest {
         )
         assertEquals(sets, MySet.decodeAll(MySet.encodeAll(sets)))
     }
+
+    @Test fun chunkedBody() {
+        val raw = "4\r\n<des\r\n7;x=1\r\nclist/>\r\n0\r\n\r\nGARBAGE"
+        val text = ChunkedInputStream(raw.byteInputStream()).readBytes().toString(Charsets.UTF_8)
+        assertEquals("<desclist/>", text)
+    }
+
+    @Test fun candidatesFollowValues() {
+        val base = Shooting.candidateProps(emptyMap())
+        assertTrue("TAKEMODE" in base && "WB" in base)
+        val more = Shooting.candidateProps(mapOf("TAKEMODE" to "ART", "RECENTLY_ART_FILTER" to "PARTCOLOR", "WB" to "MWB_LAMP"))
+        assertTrue("ART_EFFECT_TYPE_PARTCOLOR" in more && "COLOR_PHASE" in more && "WB_REV_3000K" in more)
+    }
 }

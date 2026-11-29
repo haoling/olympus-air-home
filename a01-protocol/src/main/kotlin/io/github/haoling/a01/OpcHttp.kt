@@ -99,8 +99,13 @@ class OpcHttp(
                 val i = line.indexOf(':')
                 if (i > 0) headers[line.substring(0, i).trim().lowercase()] = line.substring(i + 1).trim()
             }
-            val length = headers["content-length"]?.toLongOrNull() ?: -1L
-            handler(code, headers, input, length)
+            // 大きい応答（desclist など）は chunked で来ることがある。最後のチャンクで終わりにする（切断を待たない）
+            if (headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true) {
+                handler(code, headers, ChunkedInputStream(input), -1L)
+            } else {
+                val length = headers["content-length"]?.toLongOrNull() ?: -1L
+                handler(code, headers, input, length)
+            }
         }
     }
 
@@ -135,5 +140,53 @@ class OpcHttp(
             return data
         }
         return input.readBytes() // Content-Length なし: 切断まで読む
+    }
+}
+
+/** HTTP/1.1 の chunked 転送を解く。サイズ 0 のチャンクで EOF を返す */
+internal class ChunkedInputStream(private val input: InputStream) : InputStream() {
+    private var remaining = 0L
+    private var done = false
+
+    private fun nextChunk(): Boolean {
+        if (done) return false
+        var line = readAsciiLine() ?: run { done = true; return false }
+        if (line.isEmpty()) line = readAsciiLine() ?: run { done = true; return false } // 前のチャンクの後ろの CRLF
+        val size = line.substringBefore(';').trim().toLongOrNull(16) ?: throw IOException("不正なチャンク: $line")
+        if (size == 0L) {
+            // トレーラーを読み飛ばす
+            while (true) { val t = readAsciiLine() ?: break; if (t.isEmpty()) break }
+            done = true
+            return false
+        }
+        remaining = size
+        return true
+    }
+
+    private fun readAsciiLine(): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val c = input.read()
+            if (c < 0) return if (sb.isEmpty()) null else sb.toString()
+            if (c == '\n'.code) return sb.toString().trimEnd('\r')
+            sb.append(c.toChar())
+        }
+    }
+
+    override fun read(): Int {
+        if (remaining == 0L && !nextChunk()) return -1
+        val c = input.read()
+        if (c < 0) { done = true; return -1 }
+        remaining--
+        return c
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (len == 0) return 0
+        if (remaining == 0L && !nextChunk()) return -1
+        val n = input.read(b, off, minOf(len.toLong(), remaining).toInt())
+        if (n < 0) { done = true; return -1 }
+        remaining -= n
+        return n
     }
 }
